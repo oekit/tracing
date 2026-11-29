@@ -3,8 +3,8 @@ module github.com/oekit/tracing
 go 1.26.0
 
 require (
-	github.com/oekit/logx v0.12.1
-	github.com/oekit/pkg v0.61.5
+	github.com/oekit/logx v0.13.0
+	github.com/oekit/pkg v0.62.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0
 	go.opentelemetry.io/contrib/propagators/b3 v1.47.0
