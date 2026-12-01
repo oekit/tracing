@@ -1,3 +1,9 @@
+## [v0.5.1] — 2026-12-02
+
+- feat(traceid): trace 贯穿桥收口（middleware#366 span 优先桥）——`NewIDWithLength(n)` 长度可配生成（≤0 取 IDLength=12 缺省、>64 截 MaxIDLength=64；32 位 W3C 平台口径不用再动包级常量）+ `SpanTraceFromContext(ctx) (string, bool)` 提取器形态的 span trace 桥（OTel span 在场时 APM trace 优先，`HasTraceID()` 不满足时 ("", false) 不猜）。otel trace API 面归本包，hmw 经 WithTraceIDSource 注入即得 span 优先且保持 otel-free（R3 根依赖棘轮口径）。
+
+关联问题单：middleware#366。
+
 ## [redisotel/v0.1.0] — 2026-11-29
 
 - refactor(tracing)!: gormotel/redisotel 拆为嵌套模块——gorm/sqlite/go-redis 重依赖出根模块（#215）。#37 重依赖嵌套纪律：两包此前平铺根 go.mod，只要 trace_id 真相源的消费方（middleware/httpx/network）也被连带拖进数据层模块图。根 go.mod/go.sum 的 gorm/sqlite/go-redis 清零（tidy 实测 0 行）；import 路径不变，消费方按需 go get github.com/oekit/tracing/gormotel 或 /redisotel（全矩阵零仓 import 两包，零迁移面）。BREAKING（模块图）：go get 根模块不再携带两包。同 train 首发嵌套 gormotel/v0.1.0、redisotel/v0.1.0。
@@ -169,6 +175,13 @@ OTel collector 只为**配了管线的 signal** 注册 gRPC service；collector 
 # Changelog — oekit/tracing
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
+
+## [v0.5.1] — 2026-12-02
+
+- feat(traceid): trace 贯穿桥收口（middleware#366 span 优先桥）——`NewIDWithLength(n)` 长度可配生成（≤0 取 IDLength=12 缺省、>64 截上限；32 位 W3C 平台口径不用再全局改 `IDLength`）+ `SpanTraceFromContext(ctx) (string, bool)` 提取器形态的 span trace 桥（OTel span 在场时 APM trace 优先，`HasTraceID()` 不满足时 ("", false) 不猜）。otel trace API 面归本包，hmw 经选项注入即得 span 优先且保持 otel-free。
+
+关联问题单：middleware#366。
+
 
 ## [v0.2.1] — 2026-10-17
 
