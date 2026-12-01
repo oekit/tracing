@@ -36,9 +36,11 @@ func TestNewIDWithLength(t *testing.T) {
 			t.Fatalf("NewIDWithLength(%d) = %q，非纯十六进制", tc.n, got)
 		}
 	}
-	// 随机性抽查：两次生成不同（crypto/rand）
-	if NewIDWithLength(32) == NewIDWithLength(32) {
-		t.Fatal("两次生成同值——随机源失效")
+	// 随机性抽查：两次生成不同（crypto/rand）——先落变量再比对
+	//（SA4000 对直写同形表达式误报，两变量消除形）
+	a, b := NewIDWithLength(32), NewIDWithLength(32)
+	if a == b {
+		t.Fatalf("两次生成同值 %q——随机源失效", a)
 	}
 }
 
