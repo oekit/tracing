@@ -1,3 +1,9 @@
+## [v0.5.1] — 2026-12-02
+
+- feat(traceid): trace 贯穿桥收口（middleware#366 span 优先桥）——`NewIDWithLength(n)` 长度可配生成（≤0 取 IDLength=12 缺省、>64 截 MaxIDLength=64；32 位 W3C 平台口径不用再动包级常量）+ `SpanTraceFromContext(ctx) (string, bool)` 提取器形态的 span trace 桥（OTel span 在场时 APM trace 优先，`HasTraceID()` 不满足时 ("", false) 不猜）。otel trace API 面归本包，hmw 经 WithTraceIDSource 注入即得 span 优先且保持 otel-free（R3 根依赖棘轮口径）。
+
+关联问题单：middleware#366。
+
 ## [redisotel/v0.1.0] — 2026-11-29
 
 - **首版**：自 github.com/oekit/tracing 拆分为独立嵌套模块（随 tracing v0.5.0 同 train；首版无旧 API，无迁移面；行为与拆分前一致）。

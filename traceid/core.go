@@ -25,6 +25,10 @@ const (
 
 	// IDLength 是 trace_id 的标准长度（取自 UUID 前缀，碰撞概率极低）。
 	IDLength = 12
+
+	// MaxIDLength 是 trace_id 的长度上限（与 hmw validTraceID 白名单口径
+	// 一致：非空、≤64、字符白名单）——超过按上限截取，不报错。
+	MaxIDLength = 64
 )
 
 // ctxKey 是标准 context.Context 中存储 trace_id 的键类型。
@@ -53,14 +57,29 @@ func ContextWith(ctx context.Context, traceID string) context.Context {
 // 已在场时优先用 FromSpanContext 桥接 APM trace：日志 trace_id 与 APM
 // trace 同源，双 ID 不断轨。
 func NewID() string {
-	raw := make([]byte, (IDLength+1)/2) // IDLength 为奇数时向上取整，截尾保长度恒定
+	return NewIDWithLength(IDLength)
+}
+
+// NewIDWithLength 生成指定长度的 trace_id（#366 平台口径适配）：缺省
+// IDLength=12 位；部分平台按 W3C trace-id 形态取 32 位。n<=0 取 IDLength
+// 缺省、n>MaxIDLength 截到上限——长度偏好不是错误条件，不做 fail-fast。
+// 生成单源不变：本包是 trace_id 唯一真相源，hmw 标准栈与无框架入口都经
+// 本函数族取新 ID，避免第二生成点。
+func NewIDWithLength(n int) string {
+	if n <= 0 || n > MaxIDLength {
+		n = min(n, MaxIDLength)
+		if n <= 0 {
+			n = IDLength
+		}
+	}
+	raw := make([]byte, (n+1)/2) // n 为奇数时向上取整，截尾保长度恒定
 	if _, err := rand.Read(raw); err != nil {
 		// crypto/rand.Read 自 Go 1.24 起保证填满且不返回错误（熵源不可用直接
 		// panic 在其内部）；此分支仅为显式契约，理论不可达——trace_id 生成
 		// 失败静默回退（返回空串/零串）会造成链路 ID 撞车，必须显式上抛
 		panic(fmt.Sprintf("traceid: crypto/rand failed: %v", err))
 	}
-	return hex.EncodeToString(raw)[:IDLength]
+	return hex.EncodeToString(raw)[:n]
 }
 
 // FromSpanContext 把 OTel SpanContext 桥接为本包语义的 trace_id（#102）：
@@ -77,6 +96,19 @@ func FromSpanContext(sc trace.SpanContext) string {
 		return ""
 	}
 	return sc.TraceID().String()
+}
+
+// SpanTraceFromContext 从 ctx 提取 OTel span 的 TraceID（#366 span 优先桥）：
+// 有效 span 返回 (32 位 hex, true)；无有效 span 返回 ("", false)。签名取
+// (string, bool) 提取器形态，供 hmw.WithTraceIDSource 直接注入——hmw 由此
+// 保持 otel-free（trace API 面归本包，R3 根依赖棘轮口径），span 在场时
+// span trace 优先于客户端头与自生成 ID，APM 与日志 trace_id 同源。
+func SpanTraceFromContext(ctx context.Context) (string, bool) {
+	sc := trace.SpanContextFromContext(ctx)
+	if !sc.HasTraceID() {
+		return "", false
+	}
+	return sc.TraceID().String(), true
 }
 
 // init 向 logx 注册 trace 提取器。
