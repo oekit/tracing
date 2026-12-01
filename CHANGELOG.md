@@ -1,14 +1,10 @@
 ## [redisotel/v0.1.0] — 2026-11-29
 
-- refactor(tracing)!: gormotel/redisotel 拆为嵌套模块——gorm/sqlite/go-redis 重依赖出根模块（#215）。#37 重依赖嵌套纪律：两包此前平铺根 go.mod，只要 trace_id 真相源的消费方（middleware/httpx/network）也被连带拖进数据层模块图。根 go.mod/go.sum 的 gorm/sqlite/go-redis 清零（tidy 实测 0 行）；import 路径不变，消费方按需 go get github.com/oekit/tracing/gormotel 或 /redisotel（全矩阵零仓 import 两包，零迁移面）。BREAKING（模块图）：go get 根模块不再携带两包。同 train 首发嵌套 gormotel/v0.1.0、redisotel/v0.1.0。
-
-关联问题单：tracing#215。
+- **首版**：自 github.com/oekit/tracing 拆分为独立嵌套模块（随 tracing v0.5.0 同 train；首版无旧 API，无迁移面；行为与拆分前一致）。
 
 ## [gormotel/v0.1.0] — 2026-11-29
 
-- refactor(tracing)!: gormotel/redisotel 拆为嵌套模块——gorm/sqlite/go-redis 重依赖出根模块（#215）。#37 重依赖嵌套纪律：两包此前平铺根 go.mod，只要 trace_id 真相源的消费方（middleware/httpx/network）也被连带拖进数据层模块图。根 go.mod/go.sum 的 gorm/sqlite/go-redis 清零（tidy 实测 0 行）；import 路径不变，消费方按需 go get github.com/oekit/tracing/gormotel 或 /redisotel（全矩阵零仓 import 两包，零迁移面）。BREAKING（模块图）：go get 根模块不再携带两包。同 train 首发嵌套 gormotel/v0.1.0、redisotel/v0.1.0。
-
-关联问题单：tracing#215。
+- **首版**：自 github.com/oekit/tracing 拆分为独立嵌套模块（随 tracing v0.5.0 同 train；首版无旧 API，无迁移面；行为与拆分前一致）。
 
 ## [v0.5.0] — 2026-11-29
 
