@@ -8,7 +8,7 @@
 ## 安装
 
 ```bash
-go get github.com/oekit/tracing@v0.5.0
+go get github.com/oekit/tracing@v0.5.1
 
 # GORM / go-redis 插桩自 v0.5.0 起是嵌套模块（gorm/sqlite/go-redis 重依赖隔离，
 # 只要 trace_id 真相源的消费方不再被连带拖进数据层模块图）——按需单独引入：
