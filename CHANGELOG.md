@@ -172,13 +172,6 @@ OTel collector 只为**配了管线的 signal** 注册 gRPC service；collector 
 
 由 ekit v0.34.0（git.enjoye.top/enjoydream/ekit，冻结维护）拆分而来。所有 notable 变更记录如下。
 
-## [v0.5.1] — 2026-12-02
-
-- feat(traceid): trace 贯穿桥收口（middleware#366 span 优先桥）——`NewIDWithLength(n)` 长度可配生成（≤0 取 IDLength=12 缺省、>64 截上限；32 位 W3C 平台口径不用再全局改 `IDLength`）+ `SpanTraceFromContext(ctx) (string, bool)` 提取器形态的 span trace 桥（OTel span 在场时 APM trace 优先，`HasTraceID()` 不满足时 ("", false) 不猜）。otel trace API 面归本包，hmw 经选项注入即得 span 优先且保持 otel-free。
-
-关联问题单：middleware#366。
-
-
 ## [v0.2.1] — 2026-10-17
 
 - fix(deps): 内部依赖地板 logx v0.1.9 → v0.5.0（LevelEnabler 线）；go 维持 1.26.0——OTel v1.4x 全家（otel/contrib/go-redis extra/grpc）最新版均声明 go≥1.25，暂不做生态级回退
