@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/oekit/logx v0.14.0
-	github.com/oekit/pkg v0.68.2
+	github.com/oekit/pkg v0.69.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0
 	go.opentelemetry.io/contrib/propagators/b3 v1.47.0
