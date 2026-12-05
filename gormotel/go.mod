@@ -12,7 +12,7 @@ go 1.26.0
 //
 // 隔离方向是「父←子」：只 import tracing 根的消费者不拉进 gorm。
 require (
-	github.com/oekit/pkg v0.69.1
+	github.com/oekit/pkg v0.70.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	gorm.io/gorm v1.31.2
