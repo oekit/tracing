@@ -29,6 +29,7 @@ go get github.com/oekit/tracing/redisotel
 | 根包 | `tracing.Init(Config)`：OTLP 导出器 + provider（Endpoint 为空 = 仅本地 provider，零网络） |
 | `traceid` | trace_id 生成/提取/桥接：`NewID`（生成，本包是唯一生成点）、`ContextWith`/`FromContext`（注入/提取）、`FromSpanContext`（OTel SpanContext → trace_id 桥接，日志 ↔ APM 双 ID 关联，#102）、`Key`/`HeaderKey`/`IDLength`。HTTP 中间件正身在 [oekit/middleware](https://github.com/oekit/middleware) 的 TraceID 中间件（`hmw.Middleware` 标准栈首件，常量取本包）——ekit 拆分时中间件留在 middleware/hmw 仓，#51。logx 的 `Ctx*` 方法自动读取 |
 | `httpotel` | net/http 插桩（`Transport()` / `WrapTransport`） |
+| `hookotel` | **只有 hook、没有 RoundTripper 注入点**的 HTTP SDK 观测适配（`NewRecorder(meter)` / `Hook(observer, classify)`）：三件套指标 `http.client.requests` / `http.client.duration` / `http.client.failures` + 低基数属性（path 折叠复用 `pkg/pathx.ClassifyPath`，错误分类闭集）；`Hook` 返回**未命名**函数类型，可直接赋给下游的具名 hook 类型（#253） |
 | `redisotel` | go-redis 插桩（`InstrumentTracing`）——**嵌套模块**（v0.5.0 起，go-redis 重依赖隔离在此） |
 | `gormotel` | GORM 插桩插件（`NewPlugin`，`db.Use` 显式挂载）；Row()/Rows() 的 span 只覆盖到游标建立、查询期错误照记（#101，边界详见包文档）——**嵌套模块**（v0.5.0 起，gorm/sqlite 重依赖隔离在此） |
 

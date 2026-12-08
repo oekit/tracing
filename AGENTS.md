@@ -4,7 +4,7 @@
 > 当前版本：`v0.5.1` · module：`github.com/oekit/tracing` · org：[oekit = Open Easy Kit](https://oekit.github.io)
 
 ## 本仓包含
-`./`、`gormotel/`、`httpotel/`、`redisotel/`、`traceid/`
+`./`、`gormotel/`、`hookotel/`、`httpotel/`、`redisotel/`、`traceid/`
 
 ## 硬规则速览（全矩阵适用）
 
