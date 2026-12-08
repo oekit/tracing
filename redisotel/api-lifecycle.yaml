@@ -1,0 +1,27 @@
+# tracing/redisotel API 生命周期清单（嵌套模块）
+#
+# 口径单源见 oekit/matrix-tools/docs/api-lifecycle-guide.md
+# （三档分级、breaking 定义、since 复算公式、嵌套模块边界与 symbols remove 纪律）。
+#
+# 本模块是**独立模块**（module github.com/oekit/tracing/redisotel，自带 go.mod 与
+# redisotel/vX.Y.Z tag 线），因此**独立成册**：父模块 tracing 的 api-lifecycle.yaml
+# 不登记本模块的包。清单必须覆盖本模块全部生产包（新增包不登记 = 门禁红），
+# 包注释的「// 生命周期: <级别>」标记必须与本清单 level 一致且恰好一处。
+#
+# since 依据（口径书第二节公式，按**本模块版本线** redisotel/vX.Y.Z 复算）：
+# 嵌套线首版 redisotel/v0.1.0（2026-11-29，随父模块 v0.5.0 同 train 自根模块拆出，
+# 首版无旧 API、无迁移面），嵌套线上零已公告 breaking ⇒ since = v0.1.0。
+# 拆分前同 import 路径在根模块版本线上的历史 breaking（v0.2.0 删逐字节重复包
+# instrumentation/redis 并更名 redisotel）已随拆分收口，记入下方 reason 作
+# 「历史 breaking 与判据成熟度」依据，不折算进嵌套线 since。
+
+version: 1
+
+packages:
+  - pkg: .
+    level: Experimental
+    since: v0.1.0
+    reason: go-redis 的 OTel 追踪插桩（InstrumentTracing，命令级 span/耗时/错误）。实测外部生产消费方 0 个仓——拆分时 grep 核实全矩阵零仓 import（文档指引外部用户显式调用，当前无接手方）；测试消费仅父仓内部。拆分前历史 breaking（v0.2.0 删逐字节重复包 instrumentation/redis 并更名 redisotel）已随拆分收口，此后零导出变化；零下游 + Redis 插桩接口仍可能随 go-redis 生态演进调整 ⇒ 按「生产消费方为零默认 Experimental」定级，承诺自嵌套线首版 v0.1.0 起；待首个外部下游接手后再评估晋升。
+
+# 本波无 Deprecated 包，也无已标 // Deprecated: 的导出符号——symbols 段留空。
+symbols:

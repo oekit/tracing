@@ -31,4 +31,6 @@
 //
 //	// 无上游 trace 的入口（定时任务/MQ 消费等）：先生成再注入
 //	ctx = traceid.ContextWith(ctx, traceid.NewID())
+//
+// 生命周期: Stable
 package traceid

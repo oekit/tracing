@@ -79,4 +79,5 @@
 //
 // Hertz/Kitex 框架侧 instrumentation 分属 github.com/oekit/hertz（hertzotel/
 // hertztracer）与 github.com/oekit/kitex（kitexotel）。
+// 生命周期: Stable
 package tracing

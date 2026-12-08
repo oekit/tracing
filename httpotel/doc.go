@@ -7,4 +7,5 @@
 //     URL、状态码和耗时，实现 HTTP 客户端层的全链路追踪。
 //
 // 需要追踪的组合用法：WrapTransport(Transport())。
+// 生命周期: Experimental
 package httpotel
