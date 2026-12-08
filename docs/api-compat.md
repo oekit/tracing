@@ -32,6 +32,7 @@ level / since 逐条一致。
 | 根模块 | `.`（根包） | Stable | v0.5.1 | OTel 一键初始化（Init/Config、OTLP gRPC/HTTP 双协议、TracerProvider/MeterProvider/传播器、Shutdown） |
 | 根模块 | `httpotel` | Experimental | v0.2.1 | 标准库 net/http 的 OTel Transport 封装（Transport/WrapTransport），外部消费方为零 |
 | 根模块 | `traceid` | Stable | v0.1.0 | trace_id 唯一真相源（Key/HeaderKey/NewID/NewIDWithLength/ContextWith/FromContext/FromSpanContext/SpanTraceFromContext + logx 提取器注册） |
+| 根模块 | `hookotel` | Experimental | v0.6.0 | 通用 HTTP hook 观测适配（NewRecorder/Hook/HookFunc/Observer/StatusClass/ErrorType/ClassifyPath）——只有 hook、没有 RoundTripper 注入点的 HTTP SDK 的复用面，外部消费方为零 |
 | gormotel | `.`（根包） | Experimental | v0.1.0 | GORM OTel 追踪插件（NewPlugin/GormOption），外部消费方为零 |
 | redisotel | `.`（根包） | Experimental | v0.1.0 | go-redis OTel 插桩（InstrumentTracing），外部消费方为零 |
 
@@ -67,6 +68,11 @@ import 文件数。同仓嵌套模块的自用不计外部下游。
 - **httpotel**：外部消费方 0 个仓；v0.2.0 已公告 breaking（删重复包
   instrumentation/httpotel + 包名 httpxotel → httpotel）后仅文档变更
   ⇒ Experimental，承诺自 v0.2.1 起。
+- **hookotel**：外部消费方 0 个仓（本包随 v0.6.0 新立，下游 go-git-platform 尚未接入）
+按「消费方为零默认 Experimental」规则定级，承诺自 v0.6.0 起。
+  导出面自落地起零 breaking；`HookFunc` 是**别名**（denote 未命名 func 类型），
+  底层类型与可赋值性不因起别名而改变。
+
 - **gormotel `.`**：外部生产消费方 0 个仓（拆分时 grep 核实全矩阵零仓 import；
   测试消费仅父仓内部）。嵌套线 v0.1.0 首版、零 breaking；拆分前根模块线上的
   breaking（v0.2.0 删 WithoutServerAddress、v0.4.3 裸 Option → GormOption）
