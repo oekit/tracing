@@ -1,0 +1,61 @@
+# tracing API 生命周期清单（根模块）
+#
+# 口径单源见 oekit/matrix-tools/docs/api-lifecycle-guide.md
+# （三档分级、breaking 定义、since 复算公式、嵌套模块边界与 symbols remove 纪律）。
+#
+# 双面设计（口径与 pkg / logx / registry 的 api-lifecycle.yaml 同源，但**独立成册**）：
+# 本文件既是「声明面」（每个生产包的稳定性分级 + 定级理由，供消费方与 AI 对齐），
+# 也是「可执行面」（由 matrix-tools 的门禁脚本逐条校验，违反即红）：
+#   1. 清单里登记的每个包，其 package doc 的「// 生命周期: <级别>」标记必须与本清单
+#      level 一致且恰好一处；
+#   2. 清单必须覆盖本模块全部生产包（新增包不登记 = 门禁红）；
+#   3. Deprecated 条目必须给 replacement 且该符号真实存在。
+#
+# ★ 嵌套模块 gormotel / redisotel **不在本清单里**：它们各有自己的 go.mod、
+#   module 路径（github.com/oekit/tracing/gormotel、.../redisotel）与自己的
+#   tag 线（gormotel/vX.Y.Z、redisotel/vX.Y.Z）⇒ 独立模块独立成册（各自目录下
+#   有自己的 api-lifecycle.yaml）。嵌套模块 tests 为纯测试模块（零生产 .go），
+#   无生产包可登记，不成册、CI 不对其跑门禁。
+#
+# 「实测消费方」的口径（可复算）：候选集 = oekit 工作区（矩阵各仓的公共父目录）
+# 里除 tracing 自身外的全部 git 仓，逐仓扫 HEAD 源码里 github.com/oekit/tracing
+# 及其子包的 import（生产 import 与 _test.go 分列；oekit BOM 仓 matrix.go 的
+# 元数据字符串不算 import）⇒ 计数单位 = 消费方仓数 + import 文件数。
+#
+# since 依据（口径书第二节公式：最后一次已公告 breaking 的下一已发布版本；
+# 从未 breaking 则取包首次落地的已发布版本；嵌套模块按各自 tag 线取）：
+#   - 根包 `.`：首次落地 v0.1.0；已公告 breaking 三次——v0.2.0（删逐字节重复包
+#     instrumentation/redis、instrumentation/httpotel）、v0.3.4（重 Init 关闭
+#     对称化，可观测语义）、v0.5.0（gormotel/redisotel 拆嵌套模块，go get 根模块
+#     不再携带两包，模块图 BREAKING）⇒ 最后 breaking v0.5.0 的下一发布版 = v0.5.1。
+#   - httpotel：目录随 v0.1.0 首发但 v0.2.0 有已公告 breaking（包名 httpxotel →
+#     httpotel + 去重）⇒ 最后 breaking v0.2.0 的下一发布版 = v0.2.1。
+#   - traceid：首次落地 v0.1.0，此后零 breaking（v0.4.0 NewID/FromSpanContext、
+#     v0.5.1 NewIDWithLength/SpanTraceFromContext 均为 additive）⇒ since = v0.1.0。
+#   - gormotel / redisotel：嵌套 tag 线首版 gormotel/v0.1.0、redisotel/v0.1.0
+#     （2026-11-29，随根模块 v0.5.0 同 train），嵌套线上零 breaking ⇒ since = v0.1.0
+#     （拆分前在根模块版本线上的 breaking——v0.2.0 删 WithoutServerAddress、
+#     v0.4.3 裸 Option 改名 GormOption——记入 reason 作判据成熟度依据，不折算进
+#     嵌套线 since）。
+
+version: 1
+
+packages:
+  # ── Stable（2 个）：有真实生产下游 + 判据面已定型 ──
+  - pkg: .
+    level: Stable
+    since: v0.5.1
+    reason: 根包 = OpenTelemetry 分布式追踪一键初始化入口（Init/Config、OTLP gRPC/HTTP 双协议装配、TracerProvider/MeterProvider/传播器、Shutdown/endpoint 校验）。实测消费方 3 个仓：生产 4 个 import 文件（bootstrap/obs/obs.go、hertz/health/health.go、kitex-examples client/server main.go）+ 测试 1 个（bootstrap obs_test.go）——bootstrap/obs 与 hertz/health 的默认接线直接以本包为契约。历史 breaking 均已公告收口：v0.2.0 删逐字节重复包 instrumentation/*、v0.3.4 重 Init 关闭对称化（可观测语义）、v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）；v0.5.0 后导出面零变化（v0.5.1 仅 traceid additive）⇒ 承诺自最后 breaking 的下一发布版 v0.5.1 起。
+  - pkg: traceid
+    level: Stable
+    since: v0.1.0
+    reason: trace_id 唯一真相源（Key/HeaderKey/IDLength 生成存储键 + ContextWith/FromContext 注入提取 + NewID/NewIDWithLength 生成 + FromSpanContext/SpanTraceFromContext OTel 桥接）。实测消费方 4 个仓：生产 3 仓 3 个 import 文件（hertz 1、middleware 1、network 1）+ 测试 4 仓 7 个文件（hertz 1、httpx 1、middleware 2、network 3）——hmw 标准栈与 logx trace 提取器都经本包取 trace_id。自 v0.1.0 拆分首发以来导出面零 breaking（v0.4.0 NewID/FromSpanContext、v0.5.1 NewIDWithLength/SpanTraceFromContext 全部 additive；v0.3.4/v0.3.9 仅文档）⇒ 有真实生产下游且判据面已定型，承诺自首次落地版 v0.1.0 起。
+
+  # ── Experimental（1 个）：外部消费方为零，不承诺兼容 ──
+  - pkg: httpotel
+    level: Experimental
+    since: v0.2.1
+    reason: 标准库 net/http 的 OTel Transport 封装（Transport/WrapTransport）。实测消费方 0 个仓（生产与测试 import 均为零）——httpx 走自身治理栈，本包处于「已上架待取货」状态。v0.2.0 有已公告 breaking（逐字节重复包 instrumentation/httpotel 删除 + 包名 httpxotel → httpotel），此后仅文档（v0.3.9 Transport 契约改述）⇒ 按「消费方为零默认 Experimental」规则定级，承诺自最后 breaking 的下一发布版 v0.2.1 起；待首个外部下游接手时再评估晋升 Stable。
+
+# 本波无 Deprecated 包，也无已标 // Deprecated: 的导出符号——symbols 段留空。
+symbols:

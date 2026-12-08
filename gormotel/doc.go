@@ -36,4 +36,5 @@
 // 更名 NewPlugin / GormOption（选项类型沿用 XxxOption 口径——裸 Option 与 gorm 本体的
 // gorm.Option 在 dot-import 场景撞名，且违反本仓 AGENTS.md 命名红线）；server.address 由 MySQL Dialector 自动探测
 // 改为 WithServerAddress(addr) 显式配置（Dialector 接口取不到连接地址）。
+// 生命周期: Experimental
 package gormotel

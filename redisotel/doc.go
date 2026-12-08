@@ -9,4 +9,6 @@
 //	if err := redisotel.InstrumentTracing(rdb); err != nil {
 //	    log.Fatal(err)
 //	}
+//
+// 生命周期: Experimental
 package redisotel
