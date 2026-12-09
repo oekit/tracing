@@ -1,3 +1,9 @@
+## [v0.6.0] — 2026-12-09
+
+- 新增 hookotel 子包：HTTP 客户端观测记录器（指标 http.client.requests/duration/failures，五属性标签），统一下游接入口径（#253）
+
+关联问题单：tracing#253。
+
 ## [v0.5.1] — 2026-12-02
 
 - feat(traceid): trace 贯穿桥收口（middleware#366 span 优先桥）——`NewIDWithLength(n)` 长度可配生成（≤0 取 IDLength=12 缺省、>64 截 MaxIDLength=64；32 位 W3C 平台口径不用再动包级常量）+ `SpanTraceFromContext(ctx) (string, bool)` 提取器形态的 span trace 桥（OTel span 在场时 APM trace 优先，`HasTraceID()` 不满足时 ("", false) 不猜）。otel trace API 面归本包，hmw 经 WithTraceIDSource 注入即得 span 优先且保持 otel-free（R3 根依赖棘轮口径）。
