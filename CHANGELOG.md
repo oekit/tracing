@@ -1,3 +1,10 @@
+## [v0.7.0] — 2026-12-10
+
+- **BREAKING**: 缺省传播器组合摘除 OpenTracing 互操作项——上游 go.opentelemetry.io/contrib/propagators/ot 已宣告弃用（v1.48.0 为终版）；缺省组合收敛为 B3 + W3C Baggage + W3C TraceContext，仍与 OpenTracing 格式上游对接的服务置 Config.OpenTracing=true 即恢复 v0.6.x 组合（#266）
+- feat(tracing): 新增 Config.OpenTracing 开关——置 true 时把 OpenTracing 互操作项插回传播组合（位置与 v0.6.x 历史组合逐位一致），供过渡期使用；契约面按 api-lifecycle 台账处理（根包 since 由 v0.5.1 复算为 v0.7.1）
+
+关联问题单：tracing#266。
+
 ## [v0.6.1] — 2026-12-10
 
 - feat(api-lifecycle): 根模块与 gormotel/redisotel 嵌套模块接入 API 生命周期清单与门禁（--check-compat-doc）（#252）; docs: 出站透传示例改 httpx（#265）; build(deps): all-deps 组升级收编 + propagators/ot SA1019 留痕豁免（迁移单 #266）（#260）; ci(security): 启用 CodeQL 定时扫描（oekit/oekit#388，首轮 0 告警）
