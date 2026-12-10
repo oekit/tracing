@@ -14,7 +14,7 @@ import (
 	pkgerrors "github.com/oekit/pkg/errors"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	b3prop "go.opentelemetry.io/contrib/propagators/b3"
-	otprop "go.opentelemetry.io/contrib/propagators/ot"
+	otprop "go.opentelemetry.io/contrib/propagators/ot" //nolint:staticcheck // SA1019: OpenTracing 弃用留痕豁免（v1.48 终版仍可用），迁移单 #266 跟踪
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
@@ -449,12 +449,11 @@ func validateSampleRate(rate float64) error {
 func defaultPropagator() propagation.TextMapPropagator {
 	return propagation.NewCompositeTextMapPropagator(
 		b3prop.New(),
-		// SA1019 豁免（all-deps 升级收编）：propagators/ot（OpenTracing 桥）
-		// 上游已宣告弃用（v1.48.0 为终版，仍可用）——它是默认传播面的
-		// OpenTracing 互操作兼容项，摘除会静默改变跨服务传播行为；迁移到
-		// 原生 TraceContext/Baggage 组合需消费方协同，单独立追踪单处理，
-		// 不随依赖升级顺带做。
-		otprop.OT{}, //nolint:staticcheck // SA1019: OpenTracing 弃用留痕豁免，迁移单跟踪
+		// propagators/ot（OpenTracing 桥）上游已宣告弃用（v1.48.0 为终版，
+		// 仍可用；SA1019 在 import 行豁免）——它是默认传播面的 OpenTracing
+		// 互操作兼容项，摘除会静默改变跨服务传播行为；迁移到原生
+		// TraceContext/Baggage 组合需消费方协同，#266 单独裁决。
+		otprop.OT{},
 		propagation.Baggage{},
 		propagation.TraceContext{},
 	)
