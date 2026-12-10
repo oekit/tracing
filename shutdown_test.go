@@ -141,3 +141,32 @@ func TestShutdown_CurrentHolderFlushesMeter(t *testing.T) {
 		t.Fatalf("meter face should have been really shut down by current holder, second Shutdown err = %v (want ErrReaderShutdown)", err)
 	}
 }
+
+// TestShutdown_IdempotentCachedResult 钉住幂等护栏（2026-12-10 第五波）：
+// Shutdown 首次执行后缓存结果，重复调用返回同一结果——meter 面的
+// "already shutdown" 类错误不再于二次调用时抛给调用方（文档许诺的
+// 「可安全忽略」由实现兜底，不再转嫁给消费方）。
+func TestShutdown_IdempotentCachedResult(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping exporter test in -short mode: shutdown flush may attempt network")
+	}
+
+	p, err := Init(Config{ServiceName: "svc-once", Endpoint: "localhost:4317", Insecure: true})
+	if err != nil {
+		t.Fatalf("Init() error: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	first := p.Shutdown(ctx)
+	second := p.Shutdown(ctx)
+	third := p.Shutdown(ctx)
+
+	if (first == nil) != (second == nil) || (first == nil) != (third == nil) {
+		t.Fatalf("idempotency broken: first=%v second=%v third=%v", first, second, third)
+	}
+	if first != nil && !errors.Is(second, first) {
+		t.Fatalf("second Shutdown should return cached first error: first=%v second=%v", first, second)
+	}
+	_ = third
+}
