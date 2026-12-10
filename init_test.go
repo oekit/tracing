@@ -111,7 +111,7 @@ func TestInit_EmptyEndpoint_NoExporter(t *testing.T) {
 }
 
 // TestInit_SetsGlobalPropagator 验证 Init 安装了可解析 W3C traceparent 的全局传播器
-// （组合中同时包含 B3/OT/Baggage，此处以 TraceContext 作代表断言）。
+// （缺省组合 = B3 + Baggage + TraceContext，此处以 TraceContext 作代表断言）。
 func TestInit_SetsGlobalPropagator(t *testing.T) {
 	p, err := Init(Config{ServiceName: "test-svc"})
 	if err != nil {
@@ -129,6 +129,86 @@ func TestInit_SetsGlobalPropagator(t *testing.T) {
 	}
 	if got := sc.TraceID().String(); got != "0af7651916cd43dd8448eb211c80319c" {
 		t.Errorf("extracted trace id = %q, want %q", got, "0af7651916cd43dd8448eb211c80319c")
+	}
+}
+
+// TestDefaultPropagator_OmitsOpenTracing 验证缺省组合**不含** OpenTracing
+// 互操作项（#266）：上游 propagators/ot 已宣告弃用（v1.48.0 为终版），缺省
+// 传播面收敛为 B3 + Baggage + TraceContext ⇒ `ot-tracer-*` 头不再被解析。
+//
+// 断言同时守住「摘除面」与「未误伤面」：W3C traceparent 与 B3 仍要能解析。
+func TestDefaultPropagator_OmitsOpenTracing(t *testing.T) {
+	p := defaultPropagator(false)
+
+	// 摘除面：ot-tracer-* 头不再产出有效 span context
+	otCarrier := propagation.MapCarrier{
+		"ot-tracer-traceid": "0af7651916cd43dd",
+		"ot-tracer-spanid":  "b7ad6b7169203331",
+		"ot-tracer-sampled": "true",
+	}
+	sc := trace.SpanContextFromContext(p.Extract(context.Background(), otCarrier))
+	if sc.IsValid() {
+		t.Error("default propagator must not extract OpenTracing ot-tracer-* headers (#266)")
+	}
+
+	// 未误伤面：W3C traceparent 仍可解析
+	w3cCarrier := propagation.MapCarrier{
+		"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+	}
+	sc = trace.SpanContextFromContext(p.Extract(context.Background(), w3cCarrier))
+	if !sc.IsValid() {
+		t.Fatal("default propagator must still extract W3C traceparent")
+	}
+	if got := sc.TraceID().String(); got != "0af7651916cd43dd8448eb211c80319c" {
+		t.Errorf("extracted trace id = %q, want %q", got, "0af7651916cd43dd8448eb211c80319c")
+	}
+
+	// 未误伤面：B3 仍可解析
+	b3Carrier := propagation.MapCarrier{
+		"x-b3-traceid": "0af7651916cd43dd8448eb211c80319c",
+		"x-b3-spanid":  "b7ad6b7169203331",
+	}
+	sc = trace.SpanContextFromContext(p.Extract(context.Background(), b3Carrier))
+	if !sc.IsValid() {
+		t.Fatal("default propagator must still extract B3 headers")
+	}
+
+	// 组合面：传播器自己宣告的头里不含 ot-tracer-*
+	for _, f := range p.Fields() {
+		if strings.HasPrefix(f, "ot-tracer-") {
+			t.Errorf("default propagator declares OpenTracing field %q (#266)", f)
+		}
+	}
+}
+
+// TestDefaultPropagator_OpenTracingOptIn 验证 Config.OpenTracing=true 时
+// OpenTracing 互操作项回到传播组合（过渡开关，#266）。
+//
+// ot 格式的 trace id 是 **64 位**（16 hex）⇒ 解析后补零成 128 位。
+func TestDefaultPropagator_OpenTracingOptIn(t *testing.T) {
+	p := defaultPropagator(true)
+
+	otCarrier := propagation.MapCarrier{
+		"ot-tracer-traceid": "0af7651916cd43dd",
+		"ot-tracer-spanid":  "b7ad6b7169203331",
+		"ot-tracer-sampled": "true",
+	}
+	sc := trace.SpanContextFromContext(p.Extract(context.Background(), otCarrier))
+	if !sc.IsValid() {
+		t.Fatal("propagator with OpenTracing enabled must extract ot-tracer-* headers")
+	}
+	if got := sc.TraceID().String(); got != "00000000000000000af7651916cd43dd" {
+		t.Errorf("extracted trace id = %q, want %q", got, "00000000000000000af7651916cd43dd")
+	}
+
+	found := false
+	for _, f := range p.Fields() {
+		if f == "ot-tracer-traceid" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("propagator with OpenTracing enabled must declare the ot-tracer-traceid field")
 	}
 }
 
