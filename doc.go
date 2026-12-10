@@ -4,7 +4,8 @@
 // HTTP/RPC 框架，纯 Kitex 服务引用本包不会引入 Hertz），一行代码完成：
 //   - OTLP gRPC Trace Exporter + BatchSpanProcessor
 //   - OTLP gRPC Metrics Exporter（15s 周期读取）+ Go Runtime 指标采集
-//   - B3 + OpenTracing + W3C TraceContext + Baggage 传播器
+//   - B3 + W3C TraceContext + Baggage 传播器（缺省；Config.OpenTracing=true
+//     可加回 OpenTracing 互操作项 `ot-tracer-*`）
 //   - service.name 资源属性
 //
 // # 快速接入
@@ -40,6 +41,10 @@
 //   - SampleRate: 采样率，0.0~1.0；0 < SampleRate < 1.0 时启用
 //     ParentBased(TraceIDRatioBased)，0 与 >=1.0 为全量采样（0 会打 WARN
 //     提示显式写 1.0）；负值/NaN 直接报错，不静默全量
+//   - OpenTracing: 是否在缺省传播器组合里保留 OpenTracing 互操作项
+//     （`ot-tracer-*` 头）；缺省 false——v0.7.0 起缺省组合不再带 OpenTracing
+//     （上游 propagators/ot 已弃用、v1.48.0 终版，#266）；与 OpenTracing 格式
+//     上游对接的服务置 true 恢复 v0.6.x 的组合
 //
 // # 重复调用
 //

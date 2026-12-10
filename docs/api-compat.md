@@ -29,7 +29,7 @@ level / since 逐条一致。
 
 | 模块 | 包 | 级别 | since | 说明 |
 |---|---|---|---|---|
-| 根模块 | `.`（根包） | Stable | v0.5.1 | OTel 一键初始化（Init/Config、OTLP gRPC/HTTP 双协议、TracerProvider/MeterProvider/传播器、Shutdown） |
+| 根模块 | `.`（根包） | Stable | v0.7.1 | OTel 一键初始化（Init/Config、OTLP gRPC/HTTP 双协议、TracerProvider/MeterProvider/传播器、Shutdown）；v0.7.0 缺省传播器摘除 OpenTracing（Config.OpenTracing=true 可恢复） |
 | 根模块 | `httpotel` | Experimental | v0.2.1 | 标准库 net/http 的 OTel Transport 封装（Transport/WrapTransport），外部消费方为零 |
 | 根模块 | `traceid` | Stable | v0.1.0 | trace_id 唯一真相源（Key/HeaderKey/NewID/NewIDWithLength/ContextWith/FromContext/FromSpanContext/SpanTraceFromContext + logx 提取器注册） |
 | 根模块 | `hookotel` | Experimental | v0.6.0 | 通用 HTTP hook 观测适配（NewRecorder/Hook/HookFunc/Observer/StatusClass/ErrorType/ClassifyPath）——只有 hook、没有 RoundTripper 注入点的 HTTP SDK 的复用面，外部消费方为零 |
@@ -58,8 +58,11 @@ import 文件数。同仓嵌套模块的自用不计外部下游。
 - **根包 `.`**：3 个仓——生产 4 个 import 文件 + 测试 1 个（bootstrap/obs 1+1、
   hertz/health 1、kitex-examples client/server 2）。已公告 breaking：v0.2.0 删
   逐字节重复包 instrumentation/*、v0.3.4 重 Init 关闭对称化（可观测语义）、
-  v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）；v0.5.0 后导出面零变化
-  ⇒ Stable，承诺自 v0.5.1（最后 breaking v0.5.0 的下一发布版）起。
+  v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）、v0.7.0 缺省传播器组合摘除
+  OpenTracing 互操作项（**改默认值 + 改可观测语义**——上游 propagators/ot 已
+  弃用、v1.48.0 终版；新增 `Config.OpenTracing` 开关可显式恢复 v0.6.x 组合，
+  #266）；v0.5.1 仅 traceid additive、v0.6.0 新增 hookotel 子包（根包导出面
+  未动）⇒ Stable，承诺自 v0.7.1（最后 breaking v0.7.0 的下一发布版）起。
 - **traceid**：4 个仓——生产 3 仓 3 个 import 文件 + 测试 4 仓 7 个文件
   （hertz 1+1、middleware 1+2、network 1+3、httpx 0+1）。自 v0.1.0 首发以来
   零 breaking（v0.4.0 NewID/FromSpanContext、v0.5.1 NewIDWithLength/

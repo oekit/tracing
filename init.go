@@ -14,7 +14,7 @@ import (
 	pkgerrors "github.com/oekit/pkg/errors"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	b3prop "go.opentelemetry.io/contrib/propagators/b3"
-	otprop "go.opentelemetry.io/contrib/propagators/ot" //nolint:staticcheck // SA1019: OpenTracing 弃用留痕豁免（v1.48 终版仍可用），迁移单 #266 跟踪
+	otprop "go.opentelemetry.io/contrib/propagators/ot" //nolint:staticcheck // SA1019: OpenTracing 弃用留痕豁免（v1.48 终版仍可用）；缺省不引入，仅 Config.OpenTracing=true 时加入传播组合（#266）
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
@@ -143,6 +143,23 @@ type Config struct {
 	// 置 true 时：不创建 OTLP Metrics 导出器、不启动 Go runtime 指标采集、
 	// 全局 MeterProvider 保持 noop（业务侧 otel.Meter 打点照常可用，只是不导出）。
 	DisableMetrics bool
+
+	// OpenTracing 是否在默认传播器组合里保留 OpenTracing 互操作项
+	// （`ot-tracer-traceid` / `ot-tracer-spanid` / `ot-tracer-sampled` 头）。
+	//
+	// 零值 false = **缺省不带 OpenTracing**（v0.7.0 起）：上游
+	// go.opentelemetry.io/contrib/propagators/ot 已宣告弃用（v1.48.0 为终版），
+	// 缺省组合收敛为 B3 + W3C Baggage + W3C TraceContext（#266）。
+	// ⚠️ 这是**默认值变更**（契约面 breaking，CHANGELOG 带 BREAKING 标注）：
+	// v0.6.x 缺省组合含 OpenTracing，v0.7.0 起缺省不含 ⇒ 与 OpenTracing 格式
+	// 上游对接的服务**必须**显式置 true 才能继续解析 `ot-tracer-*` 头。
+	//
+	// 置 true 时 `otprop.OT{}` 进入组合，且插在 B3 之后、Baggage/TraceContext
+	// 之前——与 v0.6.x 历史组合**逐位同序** ⇒ 多格式并存时的解析优先级不变。
+	//
+	// 本开关是**过渡手段**：上游包已终版，后续版本会连同本开关与该依赖一并
+	// 移除（届时上游对接面必须已迁到 W3C TraceContext）。
+	OpenTracing bool
 }
 
 // Init 初始化 OpenTelemetry 全局 TracerProvider、Propagator（Endpoint 非空时
@@ -150,8 +167,10 @@ type Config struct {
 // 关闭时 flush。进程退出前调用 provider.Shutdown(ctx) 确保数据 flush。
 //
 // 行为说明：
-//   - Propagator: B3 + OpenTracing + W3C TraceContext + Baggage（与旧
-//     hertz-contrib/obs-opentelemetry/provider 的默认组合一致）
+//   - Propagator: B3 + W3C TraceContext + Baggage（缺省）——v0.7.0 起缺省
+//     **摘除了 OpenTracing**（上游 propagators/ot 已弃用、v1.48.0 为终版；
+//     #266）；仍需 OpenTracing 互操作（`ot-tracer-*` 头）的服务置
+//     Config.OpenTracing=true 即恢复 v0.6.x 的组合
 //   - 采样: 0 < SampleRate < 1.0 → ParentBased(TraceIDRatioBased(rate))；
 //     SampleRate >= 1.0 或 == 0 → 全量采样（0 会打 WARN 提示显式写 1.0）；
 //     负值/NaN 是配置错误，直接报错（不静默全量）
@@ -216,7 +235,7 @@ func Init(cfg Config) (Provider, error) {
 	if p.meterProvider != nil {
 		otel.SetMeterProvider(p.meterProvider)
 	}
-	otel.SetTextMapPropagator(defaultPropagator())
+	otel.SetTextMapPropagator(defaultPropagator(cfg.OpenTracing))
 
 	// 关闭被本次 Init 替换的旧 provider（其已不再被全局引用，继续运行只会泄漏）
 	// ⚠️ 关闭必须与全局替换**对称**（#50/#52），且 tracer / meter 两面**分链
@@ -444,19 +463,28 @@ func validateSampleRate(rate float64) error {
 }
 
 // defaultPropagator 返回全局传播器组合。
-// 与旧 obs-opentelemetry/provider 默认组合保持一致：
-// B3 + OpenTracing + W3C Baggage + W3C TraceContext。
-func defaultPropagator() propagation.TextMapPropagator {
-	return propagation.NewCompositeTextMapPropagator(
-		b3prop.New(),
+//
+// 缺省：**B3 + W3C Baggage + W3C TraceContext**（v0.7.0 起摘除 OpenTracing
+// ——上游 propagators/ot 已宣告弃用、v1.48.0 为终版；#266 裁决单）。
+//
+// openTracing=true 时在 B3 之后插回 OpenTracing 互操作项 ⇒ 组合与顺序与
+// v0.6.x 历史形态**逐位一致**（B3 → OT → Baggage → TraceContext）⇒ 多格式
+// 并存时的解析优先级不变（Composite 逐个 Extract，后解析者覆盖前解析者）。
+//
+// ⚠️ 摘除的是**默认行为**（契约面 breaking，CHANGELOG 带 BREAKING 标注）：
+// 与 OpenTracing 格式上游对接的服务须置 Config.OpenTracing=true——不置则
+// `ot-tracer-*` 头不再被解析，表现为上游 span 关联**静默**断链（无报错）。
+func defaultPropagator(openTracing bool) propagation.TextMapPropagator {
+	props := make([]propagation.TextMapPropagator, 0, 4)
+	props = append(props, b3prop.New())
+	if openTracing {
 		// propagators/ot（OpenTracing 桥）上游已宣告弃用（v1.48.0 为终版，
-		// 仍可用；SA1019 在 import 行豁免）——它是默认传播面的 OpenTracing
-		// 互操作兼容项，摘除会静默改变跨服务传播行为；迁移到原生
-		// TraceContext/Baggage 组合需消费方协同，#266 单独裁决。
-		otprop.OT{},
-		propagation.Baggage{},
-		propagation.TraceContext{},
-	)
+		// 仍可用；SA1019 在 import 行豁免）——只作为**显式开启**的过渡项存在，
+		// 不再进入缺省传播面（#266）。
+		props = append(props, otprop.OT{})
+	}
+	props = append(props, propagation.Baggage{}, propagation.TraceContext{})
+	return propagation.NewCompositeTextMapPropagator(props...)
 }
 
 // newResource 构建带 service.name 的资源。

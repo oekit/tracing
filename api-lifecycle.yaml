@@ -44,8 +44,8 @@ packages:
   # ── Stable（2 个）：有真实生产下游 + 判据面已定型 ──
   - pkg: .
     level: Stable
-    since: v0.5.1
-    reason: 根包 = OpenTelemetry 分布式追踪一键初始化入口（Init/Config、OTLP gRPC/HTTP 双协议装配、TracerProvider/MeterProvider/传播器、Shutdown/endpoint 校验）。实测消费方 3 个仓：生产 4 个 import 文件（bootstrap/obs/obs.go、hertz/health/health.go、kitex-examples client/server main.go）+ 测试 1 个（bootstrap obs_test.go）——bootstrap/obs 与 hertz/health 的默认接线直接以本包为契约。历史 breaking 均已公告收口：v0.2.0 删逐字节重复包 instrumentation/*、v0.3.4 重 Init 关闭对称化（可观测语义）、v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）；v0.5.0 后导出面零变化（v0.5.1 仅 traceid additive）⇒ 承诺自最后 breaking 的下一发布版 v0.5.1 起。
+    since: v0.7.1
+    reason: 根包 = OpenTelemetry 分布式追踪一键初始化入口（Init/Config、OTLP gRPC/HTTP 双协议装配、TracerProvider/MeterProvider/传播器、Shutdown/endpoint 校验）。实测消费方 3 个仓：生产 4 个 import 文件（bootstrap/obs/obs.go、hertz/health/health.go、kitex-examples client/server main.go）+ 测试 1 个（bootstrap obs_test.go）——bootstrap/obs 与 hertz/health 的默认接线直接以本包为契约。历史 breaking 均已公告收口：v0.2.0 删逐字节重复包 instrumentation/*、v0.3.4 重 Init 关闭对称化（可观测语义）、v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）、v0.7.0 缺省传播器组合摘除 OpenTracing 互操作项（改默认值 + 改可观测语义；新增 Config.OpenTracing 开关可显式恢复 v0.6.x 组合，#266）。v0.5.1 仅 traceid additive、v0.6.0 新增 hookotel 子包（根包导出面未动）⇒ 承诺自最后 breaking（v0.7.0）的下一发布版 v0.7.1 起。
   - pkg: traceid
     level: Stable
     since: v0.1.0
