@@ -24,8 +24,10 @@
 //	h := server.New(server.WithHostPorts(":8080"), tracing.Option)
 //	h.Use(tracing.Middleware)
 //
-//	// ehttp client tracing
-//	client := ehttp.NewClient("moyu", ehttp.WithTracing())
+//	// httpx 出站透传（traceparent / tracestate / baggage）
+//	client, err := httpx.NewClient("payment",
+//	    httpx.WithBaseURL("http://downstream:8080"),
+//	    httpx.WithTracePropagation())
 //
 // # 配置说明
 //
