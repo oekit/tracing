@@ -493,6 +493,14 @@ func newResource(cfg Config) *resource.Resource {
 type providerImpl struct {
 	tracerProvider *sdktrace.TracerProvider
 	meterProvider  *metric.MeterProvider
+	// shutdownOnce 保证 Shutdown 全 body 只执行一次（幂等护栏，硬规则「组件
+	// Close 统一幂等」）：首次结果缓存于 shutdownErr，重复调用直接返回——
+	// 二次进入不再触发 MeterProvider.Shutdown 的 "already shutdown" 类错误，
+	// 文档许诺的「可安全忽略」由实现兜底而非转嫁给调用方。并发安全由
+	// sync.Once + initMu（body 内部）双重承担：Once 保证单次执行，initMu
+	// 串行化与 Init 安装序列的互斥（#121 判定依赖）。
+	shutdownOnce sync.Once
+	shutdownErr  error
 }
 
 // Shutdown 关闭并 flush tracing 与 metrics provider。
@@ -515,6 +523,15 @@ type providerImpl struct {
 // 关前任」序列串行化：并发 Init 进行中调用 Shutdown 不会把即将继续持有
 // 全局位的 meter 面关成僵尸。
 func (p *providerImpl) Shutdown(ctx context.Context) error {
+	p.shutdownOnce.Do(func() {
+		p.shutdownErr = p.doShutdown(ctx)
+	})
+	return p.shutdownErr
+}
+
+// doShutdown 原 Shutdown 主体（仅由 shutdownOnce 调度一次；initMu 串行化
+// 与 Init 安装序列的互斥）。
+func (p *providerImpl) doShutdown(ctx context.Context) error {
 	initMu.Lock()
 	defer initMu.Unlock()
 
