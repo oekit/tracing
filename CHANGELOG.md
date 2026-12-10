@@ -1,3 +1,15 @@
+## [v0.6.1] — 2026-12-10
+
+- feat(api-lifecycle): 根模块与 gormotel/redisotel 嵌套模块接入 API 生命周期清单与门禁（--check-compat-doc）（#252）; docs: 出站透传示例改 httpx（#265）; build(deps): all-deps 组升级收编 + propagators/ot SA1019 留痕豁免（迁移单 #266）（#260）; ci(security): 启用 CodeQL 定时扫描（oekit/oekit#388，首轮 0 告警）
+
+## [redisotel/v0.1.1] — 2026-12-10
+
+- feat(api-lifecycle): 根模块与 gormotel/redisotel 嵌套模块接入 API 生命周期清单与门禁（--check-compat-doc）（#252）; docs: 出站透传示例改 httpx（#265）; build(deps): all-deps 组升级收编 + propagators/ot SA1019 留痕豁免（迁移单 #266）（#260）; ci(security): 启用 CodeQL 定时扫描（oekit/oekit#388，首轮 0 告警）
+
+## [gormotel/v0.1.1] — 2026-12-10
+
+- feat(api-lifecycle): 根模块与 gormotel/redisotel 嵌套模块接入 API 生命周期清单与门禁（--check-compat-doc）（#252）; docs: 出站透传示例改 httpx（#265）; build(deps): all-deps 组升级收编 + propagators/ot SA1019 留痕豁免（迁移单 #266）（#260）; ci(security): 启用 CodeQL 定时扫描（oekit/oekit#388，首轮 0 告警）
+
 ## [v0.6.0] — 2026-12-09
 
 - 新增 hookotel 子包：HTTP 客户端观测记录器（指标 http.client.requests/duration/failures，五属性标签），统一下游接入口径（#253）
