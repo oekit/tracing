@@ -167,7 +167,7 @@ type Config struct {
 // 关闭时 flush。进程退出前调用 provider.Shutdown(ctx) 确保数据 flush。
 //
 // 行为说明：
-//   - Propagator: B3 + W3C TraceContext + Baggage（缺省）——v0.7.0 起缺省
+//   - Propagator: B3 + W3C Baggage + TraceContext（缺省）——v0.7.0 起缺省
 //     **摘除了 OpenTracing**（上游 propagators/ot 已弃用、v1.48.0 为终版；
 //     #266）；仍需 OpenTracing 互操作（`ot-tracer-*` 头）的服务置
 //     Config.OpenTracing=true 即恢复 v0.6.x 的组合

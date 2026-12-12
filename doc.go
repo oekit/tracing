@@ -4,7 +4,7 @@
 // HTTP/RPC 框架，纯 Kitex 服务引用本包不会引入 Hertz），一行代码完成：
 //   - OTLP gRPC Trace Exporter + BatchSpanProcessor
 //   - OTLP gRPC Metrics Exporter（15s 周期读取）+ Go Runtime 指标采集
-//   - B3 + W3C TraceContext + Baggage 传播器（缺省；Config.OpenTracing=true
+//   - B3 + W3C Baggage + TraceContext 传播器（缺省；Config.OpenTracing=true
 //     可加回 OpenTracing 互操作项 `ot-tracer-*`）
 //   - service.name 资源属性
 //
