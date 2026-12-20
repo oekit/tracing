@@ -149,7 +149,17 @@ func (e otlpHTTPEndpoint) signalPaths() (traces, metrics string) {
 // 此前 OTLP/HTTP 只能由下游绕开 tracing.Init 自写整套装配，漏掉传播器/
 // 指标/旧 provider 关闭时全是**静默**缺口（链路断但不报错）。
 func newHTTPExportingProviders(cfg Config, sampler sdktrace.Sampler, res *resource.Resource) (*sdktrace.TracerProvider, *metric.MeterProvider, error) {
-	ep, err := parseOTLPHTTPEndpoint(cfg.Endpoint, cfg.Insecure)
+	ep, parseErr := parseOTLPHTTPEndpoint(cfg.Endpoint, cfg.Insecure)
+	if parseErr != nil {
+		return nil, nil, parseErr
+	}
+	// TLS 面与矛盾面校验（#300）：insecure 以 endpoint scheme 裁决为准
+	// （scheme 优先于 Config.Insecure），http:// 明文通道配 CA/客户端证书
+	// 同样构造期报错。
+	if err := checkTLSInsecureConflict(cfg, ep.insecure); err != nil {
+		return nil, nil, err
+	}
+	tlsCfg, err := buildTLSConfig(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -160,6 +170,12 @@ func newHTTPExportingProviders(cfg Config, sampler sdktrace.Sampler, res *resour
 	// Endpoint/URLPath/Insecure/Headers，差异只剩构造器属于哪条 signal。
 	traceOpts := applyCommonOpts(ep.hostPort, tracePath, ep.insecure, cfg.Headers,
 		otlptracehttp.WithEndpoint, otlptracehttp.WithURLPath, otlptracehttp.WithInsecure, otlptracehttp.WithHeaders)
+	if tlsCfg != nil {
+		traceOpts = append(traceOpts, otlptracehttp.WithTLSClientConfig(tlsCfg))
+	}
+	if d := exportTimeout(cfg.Tuning); d > 0 {
+		traceOpts = append(traceOpts, otlptracehttp.WithTimeout(d))
+	}
 	traceExp, err := otlptrace.New(context.Background(), otlptracehttp.NewClient(traceOpts...))
 	if err != nil {
 		return nil, nil, pkgerrors.Wrapf(err, "tracing: create otlp http trace exporter")
@@ -168,7 +184,7 @@ func newHTTPExportingProviders(cfg Config, sampler sdktrace.Sampler, res *resour
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithSampler(sampler),
 		sdktrace.WithResource(res),
-		sdktrace.WithSpanProcessor(sdktrace.NewBatchSpanProcessor(traceExp)),
+		sdktrace.WithSpanProcessor(sdktrace.NewBatchSpanProcessor(traceExp, batchSpanProcessorOptions(cfg.Tuning)...)),
 	)
 
 	// ---- metrics exporter（与 grpc 分支等价）----
@@ -180,13 +196,19 @@ func newHTTPExportingProviders(cfg Config, sampler sdktrace.Sampler, res *resour
 	}
 	metricOpts := applyCommonOpts(ep.hostPort, metricPath, ep.insecure, cfg.Headers,
 		otlpmetrichttp.WithEndpoint, otlpmetrichttp.WithURLPath, otlpmetrichttp.WithInsecure, otlpmetrichttp.WithHeaders)
+	if tlsCfg != nil {
+		metricOpts = append(metricOpts, otlpmetrichttp.WithTLSClientConfig(tlsCfg))
+	}
+	if d := exportTimeout(cfg.Tuning); d > 0 {
+		metricOpts = append(metricOpts, otlpmetrichttp.WithTimeout(d))
+	}
 	metricExp, err := otlpmetrichttp.New(context.Background(), metricOpts...)
 	if err != nil {
 		_ = tp.Shutdown(context.Background()) // 回滚已创建的 trace provider
 		return nil, nil, pkgerrors.Wrapf(err, "tracing: create otlp http metric exporter")
 	}
 
-	mp, err := assembleMeterProvider(metricExp, res, tp) // 装配尾段与 grpc 分支共用（#110）
+	mp, err := assembleMeterProvider(metricExp, res, tp, metricsInterval(cfg.Tuning)) // 装配尾段与 grpc 分支共用（#110）
 	if err != nil {
 		return nil, nil, err
 	}

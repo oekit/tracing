@@ -104,7 +104,28 @@ type Config struct {
 
 	// Insecure 是否跳过 TLS（本地开发用 true，生产用 false）。
 	// http 协议下 Endpoint 自带 scheme 时以 scheme 为准（http:// 即不加密）。
+	// 与 CAFile/CA/ClientCert/ClientKey 互斥（构造期报错）：明文通道没有
+	// TLS 配置面可言，静默忽略会让「配了 CA 却没生效」零线索。
 	Insecure bool
+
+	// CAFile 是 CA 证书 PEM 文件路径（自签/私有 CA 的 collector 接入）。
+	// 与 CA（PEM 内联）二选一，同设报错；解析失败构造期报错不静默回落。
+	// 全部 TLS 字段为零值 = 既有行为（系统根证书），零行为漂移。
+	// grpc 协议经 credentials.NewTLS 落 WithTLSCredentials；http 协议落
+	// WithTLSClientConfig（MinVersion TLS 1.2）。两协议同步生效。
+	CAFile string
+
+	// CA 是 CA 证书 PEM 内联文本（yaml 里用字面量块 | 书写多行证书）。
+	// 与 CAFile 二选一；语义与约束同 CAFile。
+	CA string
+
+	// ClientCert 是 mTLS 客户端证书 PEM 内联文本。与 ClientKey 成对设置
+	// （单独其一报错）；collector 端要求客户端证书时使用。
+	ClientCert string
+
+	// ClientKey 是 mTLS 客户端私钥 PEM 内联文本。与 ClientCert 成对设置；
+	// 属配置面——本包不会把私钥写进日志或错误信息。
+	ClientKey string
 
 	// SampleRate 采样率，0.0~1.0。
 	// 0 < SampleRate < 1.0 时启用 ParentBased(TraceIDRatioBased) 采样；
@@ -160,6 +181,12 @@ type Config struct {
 	// 本开关是**过渡手段**：上游包已终版，后续版本会连同本开关与该依赖一并
 	// 移除（届时上游对接面必须已迁到 W3C TraceContext）。
 	OpenTracing bool
+
+	// Tuning 是 OTel SDK 批处理/导出/指标读取的调优参数（零值 = SDK/历史
+	// 缺省兜底，字段级语义见 Tuning）。仅 Endpoint 非空（存在导出管线）时
+	// 适用；Endpoint 为空的本地 provider 无导出管线，Tuning 不适用即忽略。
+	// 负值是配置错误，Init 构造期报错（与 SampleRate 负值同口径）。
+	Tuning Tuning
 }
 
 // Init 初始化 OpenTelemetry 全局 TracerProvider、Propagator（Endpoint 非空时
@@ -204,6 +231,9 @@ func Init(cfg Config) (Provider, error) {
 			"an empty value would silently override OTEL_RESOURCE_ATTRIBUTES and resource.Default)")
 	}
 	if err := validateSampleRate(cfg.SampleRate); err != nil {
+		return nil, err
+	}
+	if err := validateTuning(cfg.Tuning); err != nil {
 		return nil, err
 	}
 	if cfg.SampleRate == 0 {
@@ -301,10 +331,25 @@ func newGRPCExportingProviders(cfg Config, sampler sdktrace.Sampler, res *resour
 	if err := validateGRPCEndpoint(cfg.Endpoint); err != nil {
 		return nil, nil, err
 	}
+	// TLS 面与矛盾面校验（#300）：明文通道配 CA/客户端证书是配置错误，
+	// 构造期报错；全零值 TLS 字段返回 nil tlsCfg ⇒ 走既有缺省 creds 面。
+	if err := checkTLSInsecureConflict(cfg, cfg.Insecure); err != nil {
+		return nil, nil, err
+	}
+	tlsCfg, err := buildTLSConfig(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// ---- tracing exporter ----
 	traceOpts := applyCommonOpts(cfg.Endpoint, "", cfg.Insecure, cfg.Headers,
 		otlptracegrpc.WithEndpoint, nil, otlptracegrpc.WithInsecure, otlptracegrpc.WithHeaders)
+	if creds := grpcCredentials(tlsCfg); creds != nil {
+		traceOpts = append(traceOpts, otlptracegrpc.WithTLSCredentials(creds))
+	}
+	if d := exportTimeout(cfg.Tuning); d > 0 {
+		traceOpts = append(traceOpts, otlptracegrpc.WithTimeout(d))
+	}
 	traceExp, err := otlptrace.New(context.Background(), otlptracegrpc.NewClient(traceOpts...))
 	if err != nil {
 		return nil, nil, pkgerrors.Wrapf(err, "tracing: create otlp trace exporter")
@@ -313,7 +358,7 @@ func newGRPCExportingProviders(cfg Config, sampler sdktrace.Sampler, res *resour
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithSampler(sampler),
 		sdktrace.WithResource(res),
-		sdktrace.WithSpanProcessor(sdktrace.NewBatchSpanProcessor(traceExp)),
+		sdktrace.WithSpanProcessor(sdktrace.NewBatchSpanProcessor(traceExp, batchSpanProcessorOptions(cfg.Tuning)...)),
 	)
 
 	// ---- metrics exporter（与旧 provider 默认行为等价）----
@@ -324,13 +369,19 @@ func newGRPCExportingProviders(cfg Config, sampler sdktrace.Sampler, res *resour
 	}
 	metricOpts := applyCommonOpts(cfg.Endpoint, "", cfg.Insecure, cfg.Headers,
 		otlpmetricgrpc.WithEndpoint, nil, otlpmetricgrpc.WithInsecure, otlpmetricgrpc.WithHeaders)
+	if creds := grpcCredentials(tlsCfg); creds != nil {
+		metricOpts = append(metricOpts, otlpmetricgrpc.WithTLSCredentials(creds))
+	}
+	if d := exportTimeout(cfg.Tuning); d > 0 {
+		metricOpts = append(metricOpts, otlpmetricgrpc.WithTimeout(d))
+	}
 	metricExp, err := otlpmetricgrpc.New(context.Background(), metricOpts...)
 	if err != nil {
 		_ = tp.Shutdown(context.Background()) // 回滚已创建的 trace provider
 		return nil, nil, pkgerrors.Wrapf(err, "tracing: create otlp metric exporter")
 	}
 
-	mp, err := assembleMeterProvider(metricExp, res, tp)
+	mp, err := assembleMeterProvider(metricExp, res, tp, metricsInterval(cfg.Tuning))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -347,8 +398,12 @@ func newGRPCExportingProviders(cfg Config, sampler sdktrace.Sampler, res *resour
 //	捕获 otel.GetMeterProvider()，此刻全局还是 noop（SetMeterProvider 在
 //	Init 返回后才执行），runtime 指标全部静默丢失；重复 Init 时则挂到
 //	上一轮已被 Shutdown 的 provider 上同样丢失
-func assembleMeterProvider(metricExp metric.Exporter, res *resource.Resource, tp *sdktrace.TracerProvider) (*metric.MeterProvider, error) {
-	reader := metric.WithReader(metric.NewPeriodicReader(metricExp, metric.WithInterval(metricExportInterval)))
+//
+// interval 是周期读取间隔（Config.Tuning.MetricsIntervalSec 经 metricsInterval
+// 单源换算，#300；零值 = 历史 15s 缺省，此前写死在本函数的
+// metricExportInterval 常量引用移至该换算单源）。
+func assembleMeterProvider(metricExp metric.Exporter, res *resource.Resource, tp *sdktrace.TracerProvider, interval time.Duration) (*metric.MeterProvider, error) {
+	reader := metric.WithReader(metric.NewPeriodicReader(metricExp, metric.WithInterval(interval)))
 	mp := metric.NewMeterProvider(reader, metric.WithResource(res))
 	if err := runtime.Start(runtime.WithMeterProvider(mp)); err != nil {
 		_ = mp.Shutdown(context.Background())
