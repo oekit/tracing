@@ -18,9 +18,49 @@ func TestTransport_Defaults(t *testing.T) {
 	if tr.MaxIdleConns != 100 {
 		t.Errorf("MaxIdleConns = %d, want 100", tr.MaxIdleConns)
 	}
+	// #300：MaxIdleConnsPerHost 未设时标准库回落 DefaultMaxIdleConnsPerHost(2)，
+	// 单 host 高并发出站连接反复建断（空闲池每 host 只留 2 条）。预置必须
+	// 与 MaxIdleConns 同量，且满足 MaxIdleConns >= MaxIdleConnsPerHost。
+	if tr.MaxIdleConnsPerHost != 100 {
+		t.Errorf("MaxIdleConnsPerHost = %d, want 100 (stdlib default 2 starves the per-host idle pool, #300)", tr.MaxIdleConnsPerHost)
+	}
 	if tr.IdleConnTimeout.Seconds() != 90 {
 		t.Errorf("IdleConnTimeout = %v, want 90s", tr.IdleConnTimeout)
 	}
+}
+
+// TestTransport_WithMaxIdleConnsPerHost 钉住 #300 的调优入口：显式 per-host
+// 值落位；超过预置 MaxIdleConns(100) 时全局上限联动抬升（否则 net/http 语义下
+// per-host 上限被全局上限架空、永不生效）；零值 = 缺省兜底；负值构造期 panic。
+func TestTransport_WithMaxIdleConnsPerHost(t *testing.T) {
+	tr := Transport(WithMaxIdleConnsPerHost(200))
+	if tr.MaxIdleConnsPerHost != 200 {
+		t.Errorf("MaxIdleConnsPerHost = %d, want 200", tr.MaxIdleConnsPerHost)
+	}
+	if tr.MaxIdleConns < tr.MaxIdleConnsPerHost {
+		t.Errorf("MaxIdleConns = %d < MaxIdleConnsPerHost = %d: per-host cap is inert under net/http semantics",
+			tr.MaxIdleConns, tr.MaxIdleConnsPerHost)
+	}
+
+	// 零值 = 缺省兜底（与矩阵「零值=缺省」形态同律）
+	if got := Transport(WithMaxIdleConnsPerHost(0)).MaxIdleConnsPerHost; got != 100 {
+		t.Errorf("WithMaxIdleConnsPerHost(0) = %d, want preset default 100", got)
+	}
+
+	// 克隆语义：option 只作用于本次返回实例
+	base := Transport()
+	tuned := Transport(WithMaxIdleConnsPerHost(500))
+	if base.MaxIdleConnsPerHost != 100 || tuned.MaxIdleConnsPerHost != 500 {
+		t.Errorf("option leaked across Transport() calls: base=%d tuned=%d", base.MaxIdleConnsPerHost, tuned.MaxIdleConnsPerHost)
+	}
+
+	// 负值：编程错误，构造期 fail-fast（静默放行会退回缺省且零线索）
+	defer func() {
+		if r := recover(); r == nil {
+			t.Error("WithMaxIdleConnsPerHost(-1) must panic (negative disables the idle pool without a contract)")
+		}
+	}()
+	Transport(WithMaxIdleConnsPerHost(-1))
 }
 
 func TestWrapTransport_WrapsRoundTripper(t *testing.T) {
