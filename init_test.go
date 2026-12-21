@@ -132,13 +132,13 @@ func TestInit_SetsGlobalPropagator(t *testing.T) {
 	}
 }
 
-// TestDefaultPropagator_OmitsOpenTracing 验证缺省组合**不含** OpenTracing
-// 互操作项（#266）：上游 propagators/ot 已宣告弃用（v1.48.0 为终版），缺省
-// 传播面收敛为 B3 + Baggage + TraceContext ⇒ `ot-tracer-*` 头不再被解析。
+// TestDefaultPropagator_OmitsOTHeaders 验证缺省组合**不含** ot-tracer-*
+// 互操作项：上游 propagators/ot 已宣告弃用（v1.48.0 为终版）并已移除依赖，
+// 传播面固定为 B3 + Baggage + TraceContext ⇒ `ot-tracer-*` 头不再被解析。
 //
 // 断言同时守住「摘除面」与「未误伤面」：W3C traceparent 与 B3 仍要能解析。
-func TestDefaultPropagator_OmitsOpenTracing(t *testing.T) {
-	p := defaultPropagator(false)
+func TestDefaultPropagator_OmitsOTHeaders(t *testing.T) {
+	p := defaultPropagator()
 
 	// 摘除面：ot-tracer-* 头不再产出有效 span context
 	otCarrier := propagation.MapCarrier{
@@ -148,7 +148,7 @@ func TestDefaultPropagator_OmitsOpenTracing(t *testing.T) {
 	}
 	sc := trace.SpanContextFromContext(p.Extract(context.Background(), otCarrier))
 	if sc.IsValid() {
-		t.Error("default propagator must not extract OpenTracing ot-tracer-* headers (#266)")
+		t.Error("default propagator must not extract ot-tracer-* headers (#266)")
 	}
 
 	// 未误伤面：W3C traceparent 仍可解析
@@ -176,39 +176,8 @@ func TestDefaultPropagator_OmitsOpenTracing(t *testing.T) {
 	// 组合面：传播器自己宣告的头里不含 ot-tracer-*
 	for _, f := range p.Fields() {
 		if strings.HasPrefix(f, "ot-tracer-") {
-			t.Errorf("default propagator declares OpenTracing field %q (#266)", f)
+			t.Errorf("default propagator declares ot-tracer-* field %q (#266)", f)
 		}
-	}
-}
-
-// TestDefaultPropagator_OpenTracingOptIn 验证 Config.OpenTracing=true 时
-// OpenTracing 互操作项回到传播组合（过渡开关，#266）。
-//
-// ot 格式的 trace id 是 **64 位**（16 hex）⇒ 解析后补零成 128 位。
-func TestDefaultPropagator_OpenTracingOptIn(t *testing.T) {
-	p := defaultPropagator(true)
-
-	otCarrier := propagation.MapCarrier{
-		"ot-tracer-traceid": "0af7651916cd43dd",
-		"ot-tracer-spanid":  "b7ad6b7169203331",
-		"ot-tracer-sampled": "true",
-	}
-	sc := trace.SpanContextFromContext(p.Extract(context.Background(), otCarrier))
-	if !sc.IsValid() {
-		t.Fatal("propagator with OpenTracing enabled must extract ot-tracer-* headers")
-	}
-	if got := sc.TraceID().String(); got != "00000000000000000af7651916cd43dd" {
-		t.Errorf("extracted trace id = %q, want %q", got, "00000000000000000af7651916cd43dd")
-	}
-
-	found := false
-	for _, f := range p.Fields() {
-		if f == "ot-tracer-traceid" {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("propagator with OpenTracing enabled must declare the ot-tracer-traceid field")
 	}
 }
 
