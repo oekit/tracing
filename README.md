@@ -114,7 +114,7 @@ _ = redisotel.InstrumentTracing(rdb.Client())
 ## 边界
 
 - Hertz/Kitex 框架侧 instrumentation 分属 [hertz](https://github.com/oekit/hertz)（hertzotel/hertztracer）
-  与 [kitex](https://github.com/oekit/kitex)（kitexotel）——**同一服务 OTel 与 OpenTracing 二选一**，叠加会双 span
+  与 [kitex](https://github.com/oekit/kitex)（kitexotel）——**同一服务避免叠加多套 tracing 插件**，叠加会双 span
 
 
 ## 矩阵总览（23 活跃模块，自动生成）

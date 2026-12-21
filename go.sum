@@ -31,8 +31,6 @@ go.opentelemetry.io/contrib/instrumentation/runtime v0.73.0 h1:dOJLJaBa/JtlyPO5u
 go.opentelemetry.io/contrib/instrumentation/runtime v0.73.0/go.mod h1:IOQRlTdA4pX6kG69jpmcqgBKOvFN7pu4jtRFbIhqv/E=
 go.opentelemetry.io/contrib/propagators/b3 v1.48.0 h1:5d2dULfg+HkS/wFVq9lAfd38GJqSWN9c5Oa98K4aifA=
 go.opentelemetry.io/contrib/propagators/b3 v1.48.0/go.mod h1:iRMemdp2Q/JlDVJk/bz3+dggc+SZ2ITzrRgfq9a6bSU=
-go.opentelemetry.io/contrib/propagators/ot v1.48.0 h1:Cy78O/FiPd9SC88+CfA2zDLsfcXUPtzNSpDQsKp5KmQ=
-go.opentelemetry.io/contrib/propagators/ot v1.48.0/go.mod h1:jdOBoh9ZRA+7lyczT1M733qGZrGXkx5asp+b2LPO04A=
 go.opentelemetry.io/otel v1.48.0 h1:+B+p9J2Mt8jNFzbQddQzBt5dcwIzjYZVeRE1pPaTI6Y=
 go.opentelemetry.io/otel v1.48.0/go.mod h1:eZOWPvdtyhR+5xJ4z53+JXD94Kb6ulSVbRYF5s3Ez9s=
 go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.48.0 h1:CKd9RVqqmcLGld85lD3Din44N924BVhSqfChCRhT0N0=
@@ -63,8 +61,6 @@ go.opentelemetry.io/proto/slim/otlp v1.12.0 h1:x+MkCnDZG0KYEA/RHtPUH8IizN9E/7OVN
 go.opentelemetry.io/proto/slim/otlp v1.12.0/go.mod h1:15pWfj6/rYjQzyrC3ZGQoZ0rNgLqI/Lk+jFgYgV4UIE=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
 go.uber.org/goleak v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjdw8EucARQHekz1X6bE=
-go.uber.org/multierr v1.11.0 h1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=
-go.uber.org/multierr v1.11.0/go.mod h1:20+QtiLqy0Nd6FdQB9TLXag12DsQkrbs3htMFfDN80Y=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=

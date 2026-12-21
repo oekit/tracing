@@ -24,10 +24,13 @@
 #
 # since 依据（口径书第二节公式：最后一次已公告 breaking 的下一已发布版本；
 # 从未 breaking 则取包首次落地的已发布版本；嵌套模块按各自 tag 线取）：
-#   - 根包 `.`：首次落地 v0.1.0；已公告 breaking 三次——v0.2.0（删逐字节重复包
+#   - 根包 `.`：首次落地 v0.1.0；已公告 breaking 五次——v0.2.0（删逐字节重复包
 #     instrumentation/redis、instrumentation/httpotel）、v0.3.4（重 Init 关闭
 #     对称化，可观测语义）、v0.5.0（gormotel/redisotel 拆嵌套模块，go get 根模块
-#     不再携带两包，模块图 BREAKING）⇒ 最后 breaking v0.5.0 的下一发布版 = v0.5.1。
+#     不再携带两包，模块图 BREAKING）、v0.7.0（缺省传播器摘除 OpenTracing
+#     互操作项并新增过渡开关 Config.OpenTracing）、v0.9.0（彻底移除 OpenTracing
+#     过渡开关：删 Config.OpenTracing 字段与 propagators/ot 依赖，默认传播器固定
+#     B3 + Baggage + TraceContext）⇒ since = v0.9.0。
 #   - httpotel：目录随 v0.1.0 首发但 v0.2.0 有已公告 breaking（包名 httpxotel →
 #     httpotel + 去重）⇒ 最后 breaking v0.2.0 的下一发布版 = v0.2.1。
 #   - traceid：首次落地 v0.1.0，此后零 breaking（v0.4.0 NewID/FromSpanContext、
@@ -44,8 +47,8 @@ packages:
   # ── Stable（2 个）：有真实生产下游 + 判据面已定型 ──
   - pkg: .
     level: Stable
-    since: v0.7.1
-    reason: 根包 = OpenTelemetry 分布式追踪一键初始化入口（Init/Config、OTLP gRPC/HTTP 双协议装配、TracerProvider/MeterProvider/传播器、Shutdown/endpoint 校验）。实测消费方 3 个仓：生产 4 个 import 文件（bootstrap/obs/obs.go、hertz/health/health.go、kitex-examples client/server main.go）+ 测试 1 个（bootstrap obs_test.go）——bootstrap/obs 与 hertz/health 的默认接线直接以本包为契约。历史 breaking 均已公告收口：v0.2.0 删逐字节重复包 instrumentation/*、v0.3.4 重 Init 关闭对称化（可观测语义）、v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）、v0.7.0 缺省传播器组合摘除 OpenTracing 互操作项（改默认值 + 改可观测语义；新增 Config.OpenTracing 开关可显式恢复 v0.6.x 组合，#266）。v0.5.1 仅 traceid additive、v0.6.0 新增 hookotel 子包（根包导出面未动）⇒ 承诺自最后 breaking（v0.7.0）的下一发布版 v0.7.1 起。
+    since: v0.9.0
+    reason: 根包 = OpenTelemetry 分布式追踪一键初始化入口（Init/Config、OTLP gRPC/HTTP 双协议装配、TracerProvider/MeterProvider/传播器、Shutdown/endpoint 校验）。实测消费方 3 个仓：生产 4 个 import 文件（bootstrap/obs/obs.go、hertz/health/health.go、kitex-examples client/server main.go）+ 测试 1 个（bootstrap obs_test.go）——bootstrap/obs 与 hertz/health 的默认接线直接以本包为契约。历史 breaking 均已公告收口：v0.2.0 删逐字节重复包 instrumentation/*、v0.3.4 重 Init 关闭对称化（可观测语义）、v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）、v0.7.0 缺省传播器组合摘除 OpenTracing 互操作项（改默认值 + 改可观测语义；新增 Config.OpenTracing 开关可显式恢复 v0.6.x 组合，#266）；v0.9.0 彻底移除 OpenTracing 过渡开关（删除 Config.OpenTracing 字段、go.opentelemetry.io/contrib/propagators/ot 依赖与 defaultPropagator 分支，默认传播器固定为 B3 + W3C Baggage + W3C TraceContext，breaking）。v0.5.1 仅 traceid additive、v0.6.0 新增 hookotel 子包（根包导出面未动）⇒ 承诺自 v0.9.0 起。
   - pkg: traceid
     level: Stable
     since: v0.1.0
