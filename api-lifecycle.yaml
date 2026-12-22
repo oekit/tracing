@@ -47,8 +47,8 @@ packages:
   # ── Stable（2 个）：有真实生产下游 + 判据面已定型 ──
   - pkg: .
     level: Stable
-    since: v0.9.0
-    reason: 根包 = OpenTelemetry 分布式追踪一键初始化入口（Init/Config、OTLP gRPC/HTTP 双协议装配、TracerProvider/MeterProvider/传播器、Shutdown/endpoint 校验）。实测消费方 3 个仓：生产 4 个 import 文件（bootstrap/obs/obs.go、hertz/health/health.go、kitex-examples client/server main.go）+ 测试 1 个（bootstrap obs_test.go）——bootstrap/obs 与 hertz/health 的默认接线直接以本包为契约。历史 breaking 均已公告收口：v0.2.0 删逐字节重复包 instrumentation/*、v0.3.4 重 Init 关闭对称化（可观测语义）、v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）、v0.7.0 缺省传播器组合摘除 OpenTracing 互操作项（改默认值 + 改可观测语义；新增 Config.OpenTracing 开关可显式恢复 v0.6.x 组合，#266）；v0.9.0 彻底移除 OpenTracing 过渡开关（删除 Config.OpenTracing 字段、go.opentelemetry.io/contrib/propagators/ot 依赖与 defaultPropagator 分支，默认传播器固定为 B3 + W3C Baggage + W3C TraceContext，breaking）。v0.5.1 仅 traceid additive、v0.6.0 新增 hookotel 子包（根包导出面未动）⇒ 承诺自 v0.9.0 起。
+    since: v0.10.0
+    reason: 根包 = OpenTelemetry 分布式追踪一键初始化入口（Init/Config、OTLP gRPC/HTTP 双协议装配、TracerProvider/MeterProvider/传播器、Shutdown/endpoint 校验）。实测消费方 3 个仓：生产 4 个 import 文件（bootstrap/obs/obs.go、hertz/health/health.go、kitex-examples client/server main.go）+ 测试 1 个（bootstrap obs_test.go）——bootstrap/obs 与 hertz/health 的默认接线直接以本包为契约。历史 breaking 均已公告收口：v0.2.0 删逐字节重复包 instrumentation/*、v0.3.4 重 Init 关闭对称化（可观测语义）、v0.5.0 gormotel/redisotel 拆嵌套模块（模块图）、v0.7.0 缺省传播器组合摘除 OpenTracing 互操作项（改默认值 + 改可观测语义；新增 Config.OpenTracing 开关可显式恢复 v0.6.x 组合，#266）；v0.9.0 彻底移除 OpenTracing 过渡开关（删除 Config.OpenTracing 字段、go.opentelemetry.io/contrib/propagators/ot 依赖与 defaultPropagator 分支，默认传播器固定为 B3 + W3C Baggage + W3C TraceContext，breaking）。v0.5.1 仅 traceid additive、v0.6.0 新增 hookotel 子包（根包导出面未动）；v0.10.0 深修：HTTP 端点显式 https:// 与 Config.Insecure=true 冲突构造期 fail-fast（不再静默让 scheme 覆盖 Insecure），无 scheme/显式 scheme 的凭据/query/fragment/路径守卫统一走单条 url.Parse 路径（合法历史输入全保留）⇒ 承诺自 v0.10.0 起。
   - pkg: traceid
     level: Stable
     since: v0.1.0

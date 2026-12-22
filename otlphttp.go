@@ -54,42 +54,33 @@ type otlpHTTPEndpoint struct {
 // token，401/403 重试耗尽数据全丢，而配置里的 token「明明配了」。与内嵌
 // 凭据同一纪律：显式报错并指向 Config.Headers（query 里的密钥同样会进
 // 访问日志/代理日志）；fragment 本来就不会发给服务端，出现即配置错误。
-// 凭据/query/fragment 三道守卫对**无 scheme 形态同样生效**（#123）：该形态
-// 不走 url.Parse，此前全部绕过守卫——污染串原样进 hostPort，导出 URL 被
-// 转义成畸形主机名（Init 成功、零报错、APM 全黑），或在导出器构造阶段报错
-// 并把 token/凭据原样回显进错误信息。
+//
+// 统一解析路径（#123）：无 scheme 形态先补合成 scheme 再走同一条 url.Parse，
+// 凭据/query/fragment/路径四类守卫全部作用于解析后的 URL 字段（此前无
+// scheme 分支手写 strings.Contains 五连判、与 scheme 分支双份维护，漂移即
+// fail-open）。错误经 endpoint.go 共享构造器产出，统一不回显端点原值。
+//
+// Config.Insecure 与显式 scheme 的冲突 fail-fast：Endpoint 自带 "https://"
+// 而 Config.Insecure=true 时直接报错（"https" 明确要求 TLS，Insecure 明确
+// 要求明文——旧行为让 scheme 静默胜出，用户以为关了 TLS 实际仍加密，配置
+// 意图无声丢失）。"http://" 与 Insecure=true 一致放行；"http://" 配默认
+// Insecure=false 保留为合法历史写法（scheme 显式写 http 即明文）；无 scheme
+// 形态的 scheme 仍由 Config.Insecure 决定。
 func parseOTLPHTTPEndpoint(endpoint string, insecure bool) (otlpHTTPEndpoint, error) {
 	ep := otlpHTTPEndpoint{insecure: insecure}
 	raw := strings.TrimSpace(endpoint)
 	if raw == "" {
 		return ep, errors.New("tracing: empty OTLP/HTTP endpoint")
 	}
-	if !strings.Contains(raw, "://") {
-		if strings.Contains(raw, "/") {
-			// 漏写 scheme 且带路径：整串当 host:port 收下的话 basePath 恒空、
-			// 路径段无声丢失 ⇒ 显式报错让调用方补 scheme（#112）。错误不回显
-			// 端点原值——无 scheme 形态也可能内嵌凭据/令牌。
-			return ep, errors.New("tracing: scheme-less OTLP/HTTP endpoint must be plain \"host:port\" (e.g. \"otel-collector:4318\"); a base path requires an explicit scheme (e.g. \"https://host:4318/api/otel\")")
-		}
-		// 凭据/query/fragment 守卫（#123）：与 scheme 分支（url.Parse 后的
-		// u.User/u.RawQuery/u.Fragment 三道）同口径——#182 起错误文案经
-		// endpoint.go 的共享构造器逐字一致（漂移面已收敛），且构造器签名
-		// 不接收端点值，「不回显端点原值」在类型上不可能违反——无 scheme
-		// 形态同样可能内嵌凭据/令牌。
-		if strings.Contains(raw, "@") {
-			return ep, errEndpointCredentials(ProtocolHTTP)
-		}
-		if strings.Contains(raw, "?") {
-			return ep, errEndpointQuery(ProtocolHTTP)
-		}
-		if strings.Contains(raw, "#") {
-			return ep, errEndpointFragment()
-		}
-		// 无 scheme：host:port 形态，scheme 由 Insecure 决定。
-		ep.hostPort = raw
-		return ep, nil
+	explicitScheme := strings.Contains(raw, "://")
+	parseInput := raw
+	if !explicitScheme {
+		// 无 scheme 形态统一走同一条 url.Parse 路径：补合成 scheme 后解析，
+		// host:port 落在 u.Host；带路径/凭据/query/fragment 的污染串由下方
+		// 解析后字段守卫统一拦截（#112/#123 口径不漂移）。
+		parseInput = "http://" + raw
 	}
-	u, err := url.Parse(raw)
+	u, err := url.Parse(parseInput)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
@@ -98,18 +89,29 @@ func parseOTLPHTTPEndpoint(endpoint string, insecure bool) (otlpHTTPEndpoint, er
 		}
 		return ep, errors.New("tracing: invalid OTLP/HTTP endpoint")
 	}
-	switch strings.ToLower(u.Scheme) {
-	case "http":
-		ep.insecure = true
-	case "https":
-		ep.insecure = false
-	default:
-		return ep, pkgerrors.Newf("tracing: unsupported OTLP/HTTP endpoint scheme %q (want http or https)", u.Scheme)
+	if explicitScheme {
+		switch strings.ToLower(u.Scheme) {
+		case "http":
+			ep.insecure = true
+		case "https":
+			if insecure {
+				return ep, errors.New("tracing: OTLP/HTTP endpoint scheme \"https\" conflicts with Config.Insecure=true — Insecure requests a plaintext channel; use an http:// endpoint or remove Insecure")
+			}
+			ep.insecure = false
+		default:
+			return ep, pkgerrors.Newf("tracing: unsupported OTLP/HTTP endpoint scheme %q (want http or https)", u.Scheme)
+		}
+	}
+	if !explicitScheme && (u.Path != "" || u.RawPath != "") {
+		// 漏写 scheme 且带路径：整串当 host:port 收下的话 basePath 恒空、
+		// 路径段无声丢失 ⇒ 显式报错让调用方补 scheme（#112）。错误不回显
+		// 端点原值——无 scheme 形态也可能内嵌凭据/令牌。
+		return ep, errors.New("tracing: scheme-less OTLP/HTTP endpoint must be plain \"host:port\" (e.g. \"otel-collector:4318\"); a base path requires an explicit scheme (e.g. \"https://host:4318/api/otel\")")
 	}
 	if u.User != nil {
 		return ep, errEndpointCredentials(ProtocolHTTP)
 	}
-	if u.RawQuery != "" {
+	if u.RawQuery != "" || u.ForceQuery {
 		// 不回显原值：query 里可能就是 token 本体（守卫文案单源见 endpoint.go，#182）。
 		return ep, errEndpointQuery(ProtocolHTTP)
 	}

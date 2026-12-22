@@ -29,7 +29,7 @@ level / since 逐条一致。
 
 | 模块 | 包 | 级别 | since | 说明 |
 |---|---|---|---|---|
-| 根模块 | `.`（根包） | Stable | v0.9.0 | OTel 一键初始化（Init/Config、OTLP gRPC/HTTP 双协议、TracerProvider/MeterProvider/传播器、Shutdown）；v0.9.0 移除 OpenTracing 过渡开关（默认传播器固定 B3 + Baggage + TraceContext） |
+| 根模块 | `.`（根包） | Stable | v0.10.0 | OTel 一键初始化（Init/Config、OTLP gRPC/HTTP 双协议、TracerProvider/MeterProvider/传播器、Shutdown）；v0.9.0 移除 OpenTracing 过渡开关（默认传播器固定 B3 + Baggage + TraceContext）；v0.10.0 HTTP 端点 https:// + Insecure=true 冲突 fail-fast、端点守卫统一单条 url.Parse 路径 |
 | 根模块 | `httpotel` | Experimental | v0.2.1 | 标准库 net/http 的 OTel Transport 封装（Transport/WrapTransport），外部消费方为零 |
 | 根模块 | `traceid` | Stable | v0.1.0 | trace_id 唯一真相源（Key/HeaderKey/NewID/NewIDWithLength/ContextWith/FromContext/FromSpanContext/SpanTraceFromContext + logx 提取器注册） |
 | 根模块 | `hookotel` | Experimental | v0.6.0 | 通用 HTTP hook 观测适配（NewRecorder/Hook/HookFunc/Observer/StatusClass/ErrorType/ClassifyPath）——只有 hook、没有 RoundTripper 注入点的 HTTP SDK 的复用面，外部消费方为零 |
@@ -64,7 +64,9 @@ import 文件数。同仓嵌套模块的自用不计外部下游。
   #266）、v0.9.0 彻底移除 OpenTracing 过渡开关（删除 `Config.OpenTracing`
   字段、`propagators/ot` 依赖与 `defaultPropagator` 分支，默认传播器固定为
   B3 + Baggage + TraceContext，**删导出字段**）；v0.5.1 仅 traceid additive、
-  v0.6.0 新增 hookotel 子包（根包导出面未动）⇒ Stable，承诺自 v0.9.0 起。
+  v0.6.0 新增 hookotel 子包（根包导出面未动）；v0.10.0 深修 HTTP 端点
+  https:// 与 `Config.Insecure=true` 冲突构造期 fail-fast、端点守卫统一单条
+  `url.Parse` 路径（合法历史输入保留）⇒ Stable，承诺自 v0.10.0 起。
 - **traceid**：4 个仓——生产 3 仓 3 个 import 文件 + 测试 4 仓 7 个文件
   （hertz 1+1、middleware 1+2、network 1+3、httpx 0+1）。自 v0.1.0 首发以来
   零 breaking（v0.4.0 NewID/FromSpanContext、v0.5.1 NewIDWithLength/

@@ -36,7 +36,9 @@
 //     OTEL_RESOURCE_ATTRIBUTES 与 resource.Default）
 //   - Endpoint: OTLP gRPC 地址，如 "otel-collector:4317"；为空时不创建
 //     导出器、不发起网络连接（仅安装本地 provider）
-//   - Insecure: 是否跳过 TLS（本地开发用 true，生产用 false）
+//   - Insecure: 是否跳过 TLS（本地开发用 true，生产用 false）；http 协议
+//     下端点带显式 scheme 时以 scheme 为准，但 "https://" 与 Insecure=true
+//     冲突会构造期报错
 //   - SampleRate: 采样率，0.0~1.0；0 < SampleRate < 1.0 时启用
 //     ParentBased(TraceIDRatioBased)，0 与 >=1.0 为全量采样（0 会打 WARN
 //     提示显式写 1.0）；负值/NaN 直接报错，不静默全量
