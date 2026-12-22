@@ -1,3 +1,7 @@
+## [v0.9.0] — 2026-12-22
+
+- BREAKING: 删除 Config.OpenTracing 过渡兼容开关与 go.opentelemetry.io/contrib/propagators/ot 依赖——默认传播器组合固定为 B3 + W3C Baggage + W3C TraceContext
+
 ## [v0.8.0] — 2026-12-20
 
 - feat: httpotel 预置 Transport 补 MaxIdleConnsPerHost=100（此前 Go 缺省 2 ⇒ 单 host 高并发连接反复建断）+ WithMaxIdleConnsPerHost 旋钮与克隆入口；Config.Tuning 调优面（batch 队列/刷写间隔/导出超时/指标读取间隔，零值=SDK 缺省兜底、秒级 yaml 友好）；TLS 面 CAFile/CA + ClientCert/ClientKey（grpc credentials/http TLSClientConfig，MinVersion 1.2，明文通道配 TLS 构造期报错）（tracing#300）
