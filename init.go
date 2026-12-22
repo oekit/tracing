@@ -102,7 +102,10 @@ type Config struct {
 	Endpoint string
 
 	// Insecure 是否跳过 TLS（本地开发用 true，生产用 false）。
-	// http 协议下 Endpoint 自带 scheme 时以 scheme 为准（http:// 即不加密）。
+	// http 协议下 Endpoint 无 scheme 时由本字段决定 http/https；Endpoint
+	// 自带 scheme 时 scheme 为准，但 "https://" 与 Insecure=true 冲突会
+	// 在 Init 构造期显式报错（不静默让 scheme 覆盖 Insecure）；"http://"
+	// 配默认 false 保留为合法历史写法。
 	// 与 CAFile/CA/ClientCert/ClientKey 互斥（构造期报错）：明文通道没有
 	// TLS 配置面可言，静默忽略会让「配了 CA 却没生效」零线索。
 	Insecure bool
@@ -402,8 +405,9 @@ func assembleMeterProvider(metricExp metric.Exporter, res *resource.Resource, tp
 // Option 构造器由调用方传入——各装配点的差异只剩「构造器属于哪条
 // signal/哪个协议」。urlPath/withURLPath 是 HTTP 侧独有的一段（gRPC 拨号
 // 目标无路径概念，传空串与 nil 跳过）；insecure 由调用方显式传入——两侧
-// 来源不同（gRPC 取 Config.Insecure，HTTP 取解析后端点的 scheme 裁决，
-// scheme 优先于 Config.Insecure），不能统一从 Config 读。
+// 来源不同（gRPC 取 Config.Insecure；HTTP 取解析后端点的明文判定：http://
+// 为明文、https:// 为加密且与 Insecure=true 冲突在解析期报错、无 scheme
+// 取 Config.Insecure），不能统一从 Config 读。
 func applyCommonOpts[OPT any](
 	endpoint, urlPath string,
 	insecure bool,

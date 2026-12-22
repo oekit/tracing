@@ -21,7 +21,9 @@ func hasTLSConfig(cfg Config) bool {
 // CA/客户端证书没有可用武之地——静默忽略会让「配了 CA 却没生效」零线索，
 // 与本仓「不合规配置报错不静默」的纪律（resolveProtocol/validateGRPCEndpoint）
 // 同一口径。insecure 由调用方按各协议语义解析后传入（grpc 取 Config.Insecure，
-// http 取 endpoint scheme 裁决结果，scheme 优先于 Config.Insecure）。
+// http 取 endpoint 解析后的明文判定：显式 http:// → true、https:// →
+// false（与 Config.Insecure=true 的冲突已在 parseOTLPHTTPEndpoint 构造期
+// 报错）、无 scheme → Config.Insecure）。
 func checkTLSInsecureConflict(cfg Config, insecure bool) error {
 	if insecure && hasTLSConfig(cfg) {
 		return errors.New("tracing: CAFile/CA/ClientCert/ClientKey 与明文通道互斥：insecure 表示完全不加密（TLS 字段不生效），请去掉 TLS 字段或改走加密通道")

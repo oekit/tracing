@@ -29,6 +29,8 @@ func TestParseOTLPHTTPEndpoint(t *testing.T) {
 		{name: "base url with port", endpoint: "https://host:4318", wantHost: "host:4318", wantBase: "", wantSecure: true},
 		{name: "base url with path", endpoint: "https://host/api/otel", wantHost: "host", wantBase: "/api/otel", wantSecure: true},
 		{name: "http scheme is insecure", endpoint: "http://host:4318", wantHost: "host:4318", wantBase: "", wantSecure: false},
+		{name: "http scheme with insecure true is consistent", endpoint: "http://host:4318", insecure: true, wantHost: "host:4318", wantBase: "", wantSecure: false},
+		{name: "https scheme conflicts with insecure true", endpoint: "https://host:4318", insecure: true, wantErr: true},
 		{name: "full signal url", endpoint: "https://host/api/public/otel/v1/traces", wantHost: "host", wantBase: "/api/public/otel/v1/traces", wantSecure: true},
 		{name: "trailing slash trimmed", endpoint: "https://host/api/otel/", wantHost: "host", wantBase: "/api/otel", wantSecure: true},
 		{name: "host port without scheme", endpoint: "otel-collector:4318", wantHost: "otel-collector:4318", wantBase: "", wantSecure: true},
@@ -190,6 +192,61 @@ func TestInit_SchemelessEndpointWithQueryRejectedWithoutEcho(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "Config.Headers") {
 		t.Errorf("error should point at Config.Headers, got: %v", err)
+	}
+}
+
+// TestParseOTLPHTTPEndpoint_HTTPSInsecureConflict 钉住 Config.Insecure 与
+// 显式 scheme 的静默冲突：https:// 明确要求 TLS 而 Insecure=true 明确要求
+// 明文——旧行为让 scheme 静默胜出（用户以为关了 TLS 实际仍加密）。修复后
+// 解析层 fail-fast，错误点名 Config.Insecure 且不回显端点主机。
+func TestParseOTLPHTTPEndpoint_HTTPSInsecureConflict(t *testing.T) {
+	for _, endpoint := range []string{
+		"https://secret-host.example:4318",
+		"https://secret-host.example/api/otel/v1/traces",
+	} {
+		ep, err := parseOTLPHTTPEndpoint(endpoint, true)
+		if err == nil {
+			t.Fatalf("parseOTLPHTTPEndpoint(%q, true) error = nil, want conflict error", endpoint)
+		}
+		if !strings.Contains(err.Error(), "Config.Insecure") || !strings.Contains(err.Error(), "conflicts") {
+			t.Errorf("error should name Config.Insecure conflict, got: %v", err)
+		}
+		if strings.Contains(err.Error(), "secret-host") {
+			t.Errorf("conflict error should not echo endpoint host: %v", err)
+		}
+		if ep.hostPort != "" || ep.basePath != "" {
+			t.Errorf("conflict must not yield a usable endpoint, got %+v", ep)
+		}
+	}
+
+	// http:// + Insecure=true 一致（都明文）放行；无 scheme 由 Insecure 裁决。
+	ep, err := parseOTLPHTTPEndpoint("http://host:4318", true)
+	if err != nil {
+		t.Fatalf("http:// with Insecure=true is consistent, got: %v", err)
+	}
+	if !ep.insecure {
+		t.Error("http:// must be insecure")
+	}
+}
+
+// TestInit_HTTPSInsecureConflictRejected Init 级 fail-fast（E2E 面）：
+// https:// 端点 + Config.Insecure=true 必须在导出器构造之前报错返回，
+// 不发起任何网络动作、不产生全局副作用。
+func TestInit_HTTPSInsecureConflictRejected(t *testing.T) {
+	p, err := Init(Config{
+		ServiceName: "svc-conflict",
+		Endpoint:    "https://localhost:4318",
+		Protocol:    ProtocolHTTP,
+		Insecure:    true,
+	})
+	if err == nil {
+		t.Fatal("Init(https:// + Insecure=true) must fail fast, got nil error")
+	}
+	if p != nil {
+		t.Fatalf("Init conflict must return nil provider, got %T", p)
+	}
+	if !strings.Contains(err.Error(), "Config.Insecure") {
+		t.Errorf("error should name Config.Insecure, got: %v", err)
 	}
 }
 

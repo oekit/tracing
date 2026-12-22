@@ -71,8 +71,10 @@ provider, _ := tracing.Init(tracing.Config{
 | 无 scheme 的 host:port | `otel-collector:4318` | 同上，scheme 由 `Insecure` 决定 |
 
 端点里**不嵌凭据**（`https://user:pass@host` 直接报错）——凭据走 `Headers`，URL
-里的凭据会进访问日志与代理日志。`Headers` 属配置面，本包不会把它写进日志或错误
-信息。
+里的凭据会进访问日志与代理日志。端点带 query/fragment 同样显式报错（不会被静默
+丢弃）。`https://` 端点与 `Config.Insecure=true` 冲突在 Init 构造期报错（不静默
+让 scheme 覆盖 Insecure）；`http://` 配默认 `false` 仍按明文接收。`Headers` 属
+配置面，本包不会把它写进日志或错误信息。
 
 ### collector 没有 metrics 管线时（止噪开关）
 
