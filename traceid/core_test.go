@@ -49,13 +49,13 @@ func TestNewIDWithLength(t *testing.T) {
 // 按 context.Background() 兜底（FromContext→""、SpanTrace→("",false)、
 // ContextWith 返回可用 context 且注入值可读回）。
 func TestNilContextFallback(t *testing.T) {
-	if got := FromContext(nil); got != "" {
+	if got := FromContext(nil); got != "" { //nolint:staticcheck // SA1012: nil ctx 归一契约测试
 		t.Fatalf("FromContext(nil) = %q，want 空串", got)
 	}
-	if id, ok := SpanTraceFromContext(nil); ok || id != "" {
+	if id, ok := SpanTraceFromContext(nil); ok || id != "" { //nolint:staticcheck // SA1012: nil ctx 归一契约测试
 		t.Fatalf("SpanTraceFromContext(nil) = (%q, %v)，want (\"\", false)", id, ok)
 	}
-	ctx := ContextWith(nil, "trace-nil-ctx")
+	ctx := ContextWith(nil, "trace-nil-ctx") //nolint:staticcheck // SA1012: nil ctx 归一契约测试
 	if ctx == nil {
 		t.Fatal("ContextWith(nil, ...) 返回 nil ctx")
 	}

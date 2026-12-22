@@ -640,8 +640,8 @@ func TestInit_ReInitOnOffOn_StopsOldMeterAtOff(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := implA.meterProvider.Shutdown(ctx); !errors.Is(err, metric.ErrReaderShutdown) {
-		t.Fatalf("OFF 那步必须立即关闭旧 meterProvider（不再幽灵导出）: err=%v, want ErrReaderShutdown", err)
+	if err2 := implA.meterProvider.Shutdown(ctx); !errors.Is(err2, metric.ErrReaderShutdown) {
+		t.Fatalf("OFF 那步必须立即关闭旧 meterProvider（不再幽灵导出）: err=%v, want ErrReaderShutdown", err2)
 	}
 
 	// ON again：新 mp 替换全局并记录追踪位
