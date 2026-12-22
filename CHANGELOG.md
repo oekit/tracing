@@ -1,3 +1,8 @@
+## [v0.11.0] — 2026-12-23
+
+- fix: Shutdown 仅缓存终态错误，ctx 取消/超时可重试；re-Init DisableMetrics/空 Endpoint 关闭旧 MeterProvider 并切 noop
+fix(traceid): nil ctx 归一 Background；api-lifecycle 注释 since 对齐 v0.10.0
+
 ## [v0.10.0] — 2026-12-22
 
 - fix: Config.Insecure 与 https:// endpoint 冲突构造期 fail-fast；OTLP/HTTP endpoint 单次 url.Parse 统一凭据/query/fragment/path 守卫（无 scheme 历史形态保留）
