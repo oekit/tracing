@@ -1,3 +1,7 @@
+## [v0.10.0] — 2026-12-22
+
+- fix: Config.Insecure 与 https:// endpoint 冲突构造期 fail-fast；OTLP/HTTP endpoint 单次 url.Parse 统一凭据/query/fragment/path 守卫（无 scheme 历史形态保留）
+
 ## [v0.9.0] — 2026-12-22
 
 - BREAKING: 删除 Config.OpenTracing 过渡兼容开关与 go.opentelemetry.io/contrib/propagators/ot 依赖——默认传播器组合固定为 B3 + W3C Baggage + W3C TraceContext
