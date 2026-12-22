@@ -24,13 +24,16 @@
 #
 # since 依据（口径书第二节公式：最后一次已公告 breaking 的下一已发布版本；
 # 从未 breaking 则取包首次落地的已发布版本；嵌套模块按各自 tag 线取）：
-#   - 根包 `.`：首次落地 v0.1.0；已公告 breaking 五次——v0.2.0（删逐字节重复包
+#   - 根包 `.`：首次落地 v0.1.0；已公告 breaking 六次——v0.2.0（删逐字节重复包
 #     instrumentation/redis、instrumentation/httpotel）、v0.3.4（重 Init 关闭
 #     对称化，可观测语义）、v0.5.0（gormotel/redisotel 拆嵌套模块，go get 根模块
 #     不再携带两包，模块图 BREAKING）、v0.7.0（缺省传播器摘除 OpenTracing
 #     互操作项并新增过渡开关 Config.OpenTracing）、v0.9.0（彻底移除 OpenTracing
 #     过渡开关：删 Config.OpenTracing 字段与 propagators/ot 依赖，默认传播器固定
-#     B3 + Baggage + TraceContext）⇒ since = v0.9.0。
+#     B3 + Baggage + TraceContext）、v0.10.0（HTTP 端点显式 https:// 与
+#     Config.Insecure=true 冲突构造期 fail-fast，无 scheme/显式 scheme 的凭据/
+#     query/fragment/路径守卫统一走单条 url.Parse 路径——此前被静默接受的冲突
+#     配置现在构造期报错）⇒ since = v0.10.0。
 #   - httpotel：目录随 v0.1.0 首发但 v0.2.0 有已公告 breaking（包名 httpxotel →
 #     httpotel + 去重）⇒ 最后 breaking v0.2.0 的下一发布版 = v0.2.1。
 #   - traceid：首次落地 v0.1.0，此后零 breaking（v0.4.0 NewID/FromSpanContext、

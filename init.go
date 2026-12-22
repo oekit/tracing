@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -40,10 +41,7 @@ const abandonShutdownTimeout = 5 * time.Second
 // 再次 Init 会替换全局 TracerProvider/MeterProvider，被替换的旧 provider
 // 若不主动关闭，其批量 span 处理器与 OTLP 导出器会随进程泄漏，
 // 因此在新 Init 成功后自动关闭上一个 provider。
-// ⚠️ 只沿这一条单链追踪**不够**关 meter 面（#68）：未产出 meterProvider 的
-// Init（Endpoint 空 / DisableMetrics）按 #52 语义保留旧 meterProvider 活着
-// 继续导出 ⇒ 单链上没有它的位置，等下一个产出 meterProvider 的 Init 替换
-// 全局后，它就彻底无人引用了——meter 面另见 lastMeterProvider 链。
+// meter 面另有 lastMeterProvider 追踪（见下）。
 // initMu 是 Init 的进程级互斥（#100）：「创建→Set* 装全局→Swap/关前任」是
 // 两步非原子序列，并发 Init 时「Set 顺序」与「Swap 顺序」相反
 // （A.Set → B.Set → B.Swap → A.Swap）会让 A 的 Swap 拿到 pB 并将其 Shutdown，
@@ -54,15 +52,15 @@ var initMu sync.Mutex
 
 var installed atomic.Pointer[providerImpl]
 
-// lastMeterProvider 单独追踪「最近一次**产出 meterProvider** 的 Init」
-// （#68）：meter 面的关闭判据不能挂在 installed 单链上——
-// 「metrics on→off→on」序列里，off 的 impl 没有 meterProvider（#52 语义下
-// 第一个 on 的 meterProvider 仍持有全局位、必须活着），若只沿 installed
-// 追踪，第二个 on 替换全局 meter 面后第一个 on 的 meterProvider 永久孤儿：
-// 周期读取器（15s）与 runtime collector 每 15s 向旧 endpoint 导出直到进程
-// 结束（ghost 指标流 + 泄漏 goroutine）。本次 Init 装了 meterProvider
-// （= 全局 meter 面被本次替换）时，沿本链把上一个持 meterProvider 的 impl
-// 的 meter 面关掉（shutdownOnce 幂等，重复关闭无害）。
+// lastMeterProvider 追踪「最近一次**产出 meterProvider** 的 Init」，
+// 用于在任何后续 Init 中收掉旧 meter 面：
+//   - 本次产出 meterProvider（metrics ON）：装新全局后关掉上一个产出方
+//     （on→on 的替换；shutdown 幂等）；
+//   - 本次未产出（Endpoint 空 / DisableMetrics=true）：若此前有本包安装的
+//     meterProvider，则关闭它并把全局 MeterProvider 换成 noop，再清空本指针
+//     ——旧周期读取器（15s）与 runtime collector 随之停止，不再向旧
+//     endpoint 导出幽灵指标，全局也不会指向已 Shutdown 僵尸。首次
+//     DisableMetrics（本指针为 nil）不改动调用方原有全局 MeterProvider。
 var lastMeterProvider atomic.Pointer[providerImpl]
 
 // Provider 是 tracing provider 的最小接口，仅暴露 Shutdown 能力。
@@ -163,8 +161,11 @@ type Config struct {
 	// 此时 metrics 本来也无处可去（collector 会丢弃）⇒ 关掉推送即**止噪**，
 	// 待 collector 配好 metrics 管线后把该字段改回 false 即可恢复。
 	//
-	// 置 true 时：不创建 OTLP Metrics 导出器、不启动 Go runtime 指标采集、
-	// 全局 MeterProvider 保持 noop（业务侧 otel.Meter 打点照常可用，只是不导出）。
+	// 置 true 时：不创建 OTLP Metrics 导出器、不启动 Go runtime 指标采集；
+	// 若本次是 re-Init 且此前已安装过 MeterProvider，会关闭旧实例并把全局
+	// MeterProvider 换为 noop（真正停止旧导出）；首次即 true 时保持调用方
+	// 原有全局 MeterProvider 不变（通常已是 noop）。业务侧 otel.Meter 打点
+	// 照常可用，只是不导出。
 	DisableMetrics bool
 
 	// Tuning 是 OTel SDK 批处理/导出/指标读取的调优参数（零值 = SDK/历史
@@ -187,17 +188,15 @@ type Config struct {
 //     Endpoint 为空时跳过导出器初始化，不产生网络连接
 //   - 导出协议由 Config.Protocol 选：grpc（缺省）/ http。**两条分支的全局
 //     副作用完全相同**——传播器、指标、旧 provider 关闭都不因换协议而丢失
-//   - 重复调用 Init 会替换全局 provider 并自动关闭被替换的旧 provider，
-//     但关闭与全局替换**对称**（#50/#52/#58/#68）：本次未产出 meterProvider
-//     （Endpoint 为空 / DisableMetrics=true）时，旧的 MeterProvider 不关闭、
-//     继续持有全局位导出——全局 otel.GetMeterProvider() 永远指向活实例，
-//     不会出现指向已 Shutdown 僵尸实例的窗口。被替换 provider 的原持有方
-//     再调用 Shutdown：tracer 面会得到 already-shutdown 类错误（可安全
-//     忽略）；meter 面在「仍持有全局位」的情形下**不关、不打错**（#121——
-//     关它等于杀掉全局指标，全局位由 Init/全局注册策略管理，跳过语义见
-//     Shutdown 的说明）。meter 面的关闭沿「最近产出 meterProvider 的 Init」
-//     链追踪（#68）：「on→off→on」序列中第一个 on 的 MeterProvider 会在
-//     第二个 on 替换全局后被关闭，不再永久孤儿导出。常规服务应只 Init 一次
+//   - 重复调用 Init 会替换全局 provider 并自动关闭被替换的旧 provider：
+//     tracer 面恒被替换并关闭；meter 面沿「最近产出 meterProvider 的 Init」
+//     追踪（#68）——本次产出的 ON 会替换全局并关闭上一个产出方；本次未产出
+//     的 OFF（Endpoint 为空 / DisableMetrics=true）会关闭此前安装的
+//     MeterProvider 并把全局位换为 noop，真正停止旧周期读取器/runtime
+//     collector 的幽灵导出，全局不指向已 Shutdown 僵尸实例。首次即 OFF
+//     （此前从未安装过）保持调用方原有全局 MeterProvider 不变（noop 语义）。
+//     被替换 provider 的原持有方再调用 Shutdown：OTel 已 Shutdown 类结果
+//     收敛为成功（见 Shutdown 的状态机说明）。常规服务应只 Init 一次
 //   - 并发调用 Init 由包级互斥串行化（#100）：「创建→Set*→Swap/关前任」
 //     整个序列在临界区内，全局位不会因两步序列交错而指向已 Shutdown 僵尸
 func Init(cfg Config) (Provider, error) {
@@ -250,14 +249,13 @@ func Init(cfg Config) (Provider, error) {
 	otel.SetTextMapPropagator(defaultPropagator())
 
 	// 关闭被本次 Init 替换的旧 provider（其已不再被全局引用，继续运行只会泄漏）
-	// ⚠️ 关闭必须与全局替换**对称**（#50/#52），且 tracer / meter 两面**分链
-	// 追踪**（#68）：
+	// ⚠️ tracer / meter 两面**分链追踪**（#68）：
 	//   - tracer 面始终被本次替换 ⇒ 上一任 impl 的 tracerProvider 照常关闭；
-	//   - meter 面：本次未产出 meterProvider（Endpoint 为空 / DisableMetrics=true）
-	//     时全局 MeterProvider 仍指向旧实例，谁都不能关（#52）；本次产出时，
-	//     要关的是**上一个产出 meterProvider 的 impl**（lastMeterProvider 链）
-	//     ——不是上一任 impl：on→off→on 序列里上一任（off）没有 meter 面，
-	//     真正被替换出局的是更早那个 on 的 meterProvider（#68 孤儿）。
+	//   - meter 面：本次产出时关掉上一个产出 meterProvider 的 impl
+	//     （lastMeterProvider 链）；本次未产出（Endpoint 空 / DisableMetrics）
+	//     时同样收掉此前安装的 meterProvider 并把全局换为 noop——不能让它
+	//     留在全局位继续幽灵导出，也不能留一个已 Shutdown 僵尸；首次即未
+	//     产出时本指针为 nil，保持调用方原有全局实例不动。
 	if prev := installed.Swap(p); prev != nil {
 		// re-Init 的已知代价必须留痕（#170）：构造期固化了 tracer 的
 		// instrumentation（gormotel.NewPlugin、otelhttp、hertzotel 等拿到的
@@ -267,14 +265,24 @@ func Init(cfg Config) (Provider, error) {
 			"(gormotel.NewPlugin, otelhttp, hertzotel.NewServerTracing, ...) caches the previous " +
 			"TracerProvider — rebuild it after re-Init or its spans silently stop exporting (#170)")
 		abandonCtx, cancel := context.WithTimeout(context.Background(), abandonShutdownTimeout)
-		defer cancel()
 		_ = prev.tracerProvider.Shutdown(abandonCtx) // tracer 面始终被本次替换
+		cancel()
 	}
 	if p.meterProvider != nil {
 		if prevMP := lastMeterProvider.Swap(p); prevMP != nil && prevMP.meterProvider != nil {
 			abandonCtx, cancel := context.WithTimeout(context.Background(), abandonShutdownTimeout)
-			defer cancel()
 			_ = prevMP.meterProvider.Shutdown(abandonCtx) // 已出局，尽力关闭即可
+			cancel()
+		}
+	} else if prevMP := lastMeterProvider.Swap(nil); prevMP != nil {
+		// re-Init 关闭 metrics：先换 noop 全局位（避免窗口指向即将关闭的
+		// 旧实例），再关闭旧 meterProvider 停止其周期读取器/runtime collector。
+		// 首次 DisableMetrics/空 Endpoint（prevMP == nil）不触碰调用方全局态。
+		otel.SetMeterProvider(noop.NewMeterProvider())
+		if prevMP.meterProvider != nil {
+			abandonCtx, cancel := context.WithTimeout(context.Background(), abandonShutdownTimeout)
+			_ = prevMP.meterProvider.Shutdown(abandonCtx)
+			cancel()
 		}
 	}
 	return p, nil
@@ -547,71 +555,114 @@ func newResource(cfg Config) *resource.Resource {
 type providerImpl struct {
 	tracerProvider *sdktrace.TracerProvider
 	meterProvider  *metric.MeterProvider
-	// shutdownOnce 保证 Shutdown 全 body 只执行一次（幂等护栏，硬规则「组件
-	// Close 统一幂等」）：首次结果缓存于 shutdownErr，重复调用直接返回——
-	// 二次进入不再触发 MeterProvider.Shutdown 的 "already shutdown" 类错误，
-	// 文档许诺的「可安全忽略」由实现兜底而非转嫁给调用方。并发安全由
-	// sync.Once + initMu（body 内部）双重承担：Once 保证单次执行，initMu
-	// 串行化与 Init 安装序列的互斥（#121 判定依赖）。
-	shutdownOnce sync.Once
-	shutdownErr  error
+	// shutdownTracer / shutdownMeter 是关闭行为的测试注入缝；nil 时调用
+	// 真实 provider 的 Shutdown。生产路径永远为 nil。
+	shutdownTracer func(context.Context) error
+	shutdownMeter  func(context.Context) error
+
+	// shutdownMu 串行化 Shutdown 状态机，tracerState/meterState 记录两面
+	// 的关闭终态。旧实现用 sync.Once 永久缓存首次结果——首次 ctx 取消/超时
+	// 被缓存后，后续带正常 ctx 的 Shutdown 无法重试 flush。
+	shutdownMu  sync.Mutex
+	tracerState shutdownUnit
+	meterState  shutdownUnit
+}
+
+// shutdownUnit 记录单个 provider 面的关闭状态：
+//   - done 表示已确认终态（成功，或非 ctx 的终态错误），后续调用直接返回 err；
+//   - err 是终态结果（nil 表示成功收敛）。
+//
+// ctx 取消/超时（context.Canceled / context.DeadlineExceeded）不置 done：
+// 它可能只中断了本次等待，后续用正常 ctx 重试时 OTel 已进入 shutdown 的
+// 返回 already-shutdown（TracerProvider 返回 nil，MeterProvider 返回
+// metric.ErrReaderShutdown）——Meter 侧归并为成功，最终收敛。
+type shutdownUnit struct {
+	done bool
+	err  error
+}
+
+// isRetryableShutdownErr 报告 shutdown 错误是否仅因 ctx 取消/超时导致、
+// 可留待后续调用重试（不永久缓存）。
+func isRetryableShutdownErr(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // Shutdown 关闭并 flush tracing 与 metrics provider。
-// TracerProvider.Shutdown 会 flush 批量 span 处理器并关闭 OTLP 导出器，重复调用幂等；
-// MeterProvider.Shutdown 会 flush 周期读取器，重复调用返回 "already shutdown" 类错误。
-// 因此被重复 Init 自动关闭的 provider，其原持有方再调用本方法时 tracer 面会收到
-// already-shutdown 类错误，可安全忽略。
 //
-// #121 语义裁决（meter 面不再无条件关闭——全局位由 Init/全局注册策略管理）：
-// 本 impl 已被后续 Init 顶掉（installed.Load() != p）且其 meterProvider 仍持有
-// 全局 otel.GetMeterProvider() 位时——即 #52 语义下「后续 Init 未产出
-// meterProvider（Endpoint 空 / DisableMetrics=true），旧 meter 继续持有全局位
-// 导出」的活实例——本方法**跳过 meter 面的 Shutdown** 并打 Warn 留痕。此前
-// 无条件关闭会制造「全局 MeterProvider 指向已 Shutdown 僵尸实例」的窗口：
-// 全局指标静默全灭、零报错、不可恢复（打点全丢、周期读取器停摆），且恰是
-// README 推荐的 `defer provider.Shutdown(ctx)` 写法触发的。当前持有方
-// （installed.Load() == p）照常 Shutdown 以 flush——进程退出的 flush 契约
-// 不变；meter 面已易主的被顶掉方照常 Shutdown（收 already-shutdown 类错误，
-// 可安全忽略）。整个判定在 initMu 临界区内，与 Init 的「创建→Set*→Swap/
-// 关前任」序列串行化：并发 Init 进行中调用 Shutdown 不会把即将继续持有
-// 全局位的 meter 面关成僵尸。
+// 幂等与重试状态机（替代旧 sync.Once 永久缓存）：
+//   - 成功或确认终态（非 ctx 的关闭错误）后 done=true，重复调用返回同一终态；
+//   - 首次调用若因 ctx 取消/超时失败，不缓存为终态——后续用正常 ctx 调用
+//     会重试，OTel 已 shutdown 的结果（TracerProvider 返回 nil；MeterProvider
+//     的 metric.ErrReaderShutdown）归并为成功，最终收敛为 done。
+//
+// TracerProvider.Shutdown 会 flush 批量 span 处理器并关闭 OTLP 导出器；
+// MeterProvider.Shutdown 会 flush 周期读取器，重复/已关闭返回 ErrReaderShutdown
+// 属于幂等收敛。并发调用由 shutdownMu 串行化，并持 initMu 与 Init 的
+// 「创建→Set*→Swap/关前任」序列互斥（与旧实现的 initMu 临界区语义一致）。
 func (p *providerImpl) Shutdown(ctx context.Context) error {
-	p.shutdownOnce.Do(func() {
-		p.shutdownErr = p.doShutdown(ctx)
-	})
-	return p.shutdownErr
-}
+	p.shutdownMu.Lock()
+	defer p.shutdownMu.Unlock()
 
-// doShutdown 原 Shutdown 主体（仅由 shutdownOnce 调度一次；initMu 串行化
-// 与 Init 安装序列的互斥）。
-func (p *providerImpl) doShutdown(ctx context.Context) error {
 	initMu.Lock()
 	defer initMu.Unlock()
 
 	var errs []error
-	if p.tracerProvider != nil {
-		if err := p.tracerProvider.Shutdown(ctx); err != nil {
-			errs = append(errs, err)
-		}
+	if err := p.shutdownTracerFace(ctx); err != nil {
+		errs = append(errs, err)
 	}
-	if p.meterProvider != nil && p.displacedMeterStillGlobal() {
-		tlog.Warn("meter provider shutdown skipped: this provider was displaced by a later Init " +
-			"but its MeterProvider still holds the global slot (global metrics stay alive, managed by Init)")
-	} else if p.meterProvider != nil {
-		if err := p.meterProvider.Shutdown(ctx); err != nil {
-			errs = append(errs, err)
-		}
+	if err := p.shutdownMeterFace(ctx); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
-// displacedMeterStillGlobal 判定 meter 面是否「已被顶掉但仍持有全局位」（#121）。
-// 当前持有方（installed.Load() == p）恒 false——正常退出路径必须照常 flush。
-// 调用方须持有 initMu（Init 的安装序列与 otel 全局位读写由此串行化）。
-func (p *providerImpl) displacedMeterStillGlobal() bool {
-	if installed.Load() == p {
-		return false
+// shutdownTracerFace 驱动 tracer 面的关闭状态机（调用方须持 shutdownMu
+// 与 initMu）。
+func (p *providerImpl) shutdownTracerFace(ctx context.Context) error {
+	if p.tracerState.done {
+		return p.tracerState.err
 	}
-	return otel.GetMeterProvider() == p.meterProvider
+	fn := p.shutdownTracer
+	if fn == nil {
+		if p.tracerProvider == nil {
+			p.recordShutdown(&p.tracerState, nil)
+			return nil
+		}
+		fn = p.tracerProvider.Shutdown
+	}
+	err := fn(ctx)
+	p.recordShutdown(&p.tracerState, err)
+	return err
+}
+
+// shutdownMeterFace 驱动 meter 面的关闭状态机（调用方须持 shutdownMu
+// 与 initMu）。metric.ErrReaderShutdown 是 OTel MeterProvider/Reader 重复
+// 关闭的 already-shutdown 类错误：非 ctx 错误时收敛为成功。
+func (p *providerImpl) shutdownMeterFace(ctx context.Context) error {
+	if p.meterState.done {
+		return p.meterState.err
+	}
+	fn := p.shutdownMeter
+	if fn == nil {
+		if p.meterProvider == nil {
+			p.recordShutdown(&p.meterState, nil)
+			return nil
+		}
+		fn = p.meterProvider.Shutdown
+	}
+	err := fn(ctx)
+	if errors.Is(err, metric.ErrReaderShutdown) && !isRetryableShutdownErr(err) {
+		err = nil
+	}
+	p.recordShutdown(&p.meterState, err)
+	return err
+}
+
+// recordShutdown 把一次关闭结果写入状态单元：成功或非 ctx 终态错误才置
+// done；ctx 取消/超时不缓存，允许后续正常 ctx 重试。
+func (p *providerImpl) recordShutdown(u *shutdownUnit, err error) {
+	if err == nil || !isRetryableShutdownErr(err) {
+		u.done = true
+		u.err = err
+	}
 }

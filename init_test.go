@@ -13,6 +13,7 @@ import (
 	"github.com/oekit/logx"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -285,6 +286,16 @@ func TestInit_DisableMetrics_KeepsGlobalMeterProvider(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping exporter test in -short mode: shutdown flush may attempt network")
 	}
+	// 隔离「首次 DisableMetrics」场景：前序测试可能遗留 lastMeterProvider
+	// （那是 re-Init OFF 场景，会主动收掉旧 mp 并置 noop）。
+	oldLast := lastMeterProvider.Swap(nil)
+	oldGlobal := otel.GetMeterProvider()
+	t.Cleanup(func() {
+		lastMeterProvider.Store(oldLast)
+		if otel.GetMeterProvider() != oldGlobal {
+			otel.SetMeterProvider(oldGlobal)
+		}
+	})
 	before := otel.GetMeterProvider()
 
 	p, err := Init(Config{
@@ -331,13 +342,13 @@ func TestInit_DefaultExportsMetrics(t *testing.T) {
 	_ = p.Shutdown(context.Background())
 }
 
-// TestInit_ReInitEmptyEndpoint_GlobalMeterStaysAlive 钉住 #58：第一次
+// TestInit_ReInitEmptyEndpoint_StopsOldMeter 钉住 re-Init OFF 新语义：第一次
 // Init(Endpoint!="") 安装全局 MeterProvider 后，第二次 Init(Endpoint=="")
-// 不得把该实例 Shutdown 成僵尸——全局 otel.GetMeterProvider() 必须永远指向
-// 活实例（业务打点不能静默丢弃且无法恢复）。
-// v0.3.4（#50/#52）已把旧 provider 的关闭改为与全局替换对称；本测试是
-// 该语义在 #58 场景（Endpoint 非空→空）下的回归钉。
-func TestInit_ReInitEmptyEndpoint_GlobalMeterStaysAlive(t *testing.T) {
+// 必须关闭旧 MeterProvider（旧周期读取器/runtime collector 停止幽灵导出）
+// 并把全局位换为 noop；原持有方 Shutdown 收敛成功、不抛 already-shutdown，
+// 全局也不再指向旧的已 Shutdown 僵尸（旧 #52/#58「旧 meter 继续持全局位」
+// 语义已被「真正停止旧导出」替代）。
+func TestInit_ReInitEmptyEndpoint_StopsOldMeter(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping exporter test in -short mode: shutdown flush may attempt network")
 	}
@@ -352,29 +363,37 @@ func TestInit_ReInitEmptyEndpoint_GlobalMeterStaysAlive(t *testing.T) {
 		t.Fatal("first Init did not install a global MeterProvider")
 	}
 
-	// #58 场景：Endpoint 从非空改为空（测试/本地模式切换）
+	// Endpoint 从非空改为空（测试/本地模式切换）
 	p2, err := Init(Config{ServiceName: "svc-b"})
 	if err != nil {
 		t.Fatalf("second Init() error: %v", err)
 	}
 
-	// 断言 1：全局 MeterProvider 仍指向第一次 Init 安装的实例（未被替换）
-	if got := otel.GetMeterProvider(); got != mp1 {
-		t.Fatalf("re-Init with empty Endpoint replaced global MeterProvider: %T != %T", got, mp1)
+	// 全局 MeterProvider 已换为 noop，不再指向旧实例
+	gotMP := otel.GetMeterProvider()
+	if gotMP == mp1 {
+		t.Fatal("re-Init with empty Endpoint left old MeterProvider as global (ghost export)")
+	}
+	if _, ok := gotMP.(noop.MeterProvider); !ok {
+		t.Fatalf("global MeterProvider after re-Init OFF = %T, want noop.MeterProvider", gotMP)
 	}
 
-	// 断言 2：该实例仍是活的（没有被第二次 Init 关成僵尸）。
-	// PeriodicReader 被 Shutdown 后再次 Shutdown 会立即返回 ErrReaderShutdown；
-	// 活实例的 Shutdown 走真实 flush（对不可达端点表现为连接/超时错误，
-	// 而非 ErrReaderShutdown）。
+	// 旧 MeterProvider 已被真正关闭（重复 Shutdown 立即返回 ErrReaderShutdown）
 	impl1, ok := p1.(*providerImpl)
 	if !ok || impl1.meterProvider == nil {
 		t.Fatalf("first provider has no meter provider: %T", p1)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := impl1.meterProvider.Shutdown(ctx); err != nil && errors.Is(err, metric.ErrReaderShutdown) {
-		t.Fatalf("global MeterProvider was shut down by re-Init (zombie state): %v", err)
+	if err := impl1.meterProvider.Shutdown(ctx); !errors.Is(err, metric.ErrReaderShutdown) {
+		t.Fatalf("old MeterProvider was not stopped by re-Init OFF: err=%v, want ErrReaderShutdown", err)
+	}
+	// 原持有方 Shutdown 收敛成功（already-shutdown 结果归一）
+	if err := p1.Shutdown(context.Background()); err != nil {
+		t.Fatalf("p1.Shutdown after re-Init OFF should converge success, got: %v", err)
+	}
+	if got := otel.GetMeterProvider(); got != gotMP {
+		t.Fatalf("holder Shutdown replaced global MeterProvider: %T != %T", got, gotMP)
 	}
 
 	// 清理：第二个 provider 是本地 provider，关闭无网络副作用
@@ -581,23 +600,16 @@ func TestValidateSampleRate(t *testing.T) {
 	}
 }
 
-// TestInit_ReInitOnOffOn_ClosesOrphanedMeterProvider 钉住 #68：re-Init
-// 「metrics on→off→on」序列不得把第一个 on 的 MeterProvider 永久孤儿化。
-// off 的 Init 产出不了 meterProvider，按 #52 语义第一个 on 的 meterProvider
-// 继续持有全局位导出（必须活着）；但第二个 on 替换全局 meter 面之后，它在
-// installed 单链上彻底无人引用——周期读取器（15s）与 runtime collector 每
-// 15s 向旧 endpoint 导出直到进程结束（ghost 指标流 + 泄漏 goroutine）。
-// 修复：meter 面单独追踪「上一个产出 meterProvider 的 impl」
-// （lastMeterProvider 链），本次装了 meterProvider 时关掉它的 meter 面。
+// TestInit_ReInitOnOffOn_StopsOldMeterAtOff 钉住 re-Init「metrics
+// on→off→on」序列的新语义：off 的 Init 当场关闭第一个 on 的 MeterProvider
+// 并把全局位换 noop、清空 lastMeterProvider 追踪位（旧 #52 语义保留旧 mp
+// 继续持全局位导出，已废弃——那正是幽灵指标来源）；第二个 on 再装新 mp。
 //
 // 判据两半：
-//  1. 白盒归因——off 那步之后 lastMeterProvider 仍指向第一个 impl（#52：
-//     没人能关它），第二个 on 之后指向第三个 impl（关闭动作发生在这一步）；
-//  2. 黑盒活体——第三个 Init 之后，第一个 impl 的 meterProvider 已是
-//     已 Shutdown 态：重复 Shutdown 立即返回 ErrReaderShutdown（活实例的
-//     Shutdown 走真实 flush，对不可达端点是连接错误而非 ErrReaderShutdown，
-//     与 TestInit_ReInitEmptyEndpoint_GlobalMeterStaysAlive 同款判据）。
-func TestInit_ReInitOnOffOn_ClosesOrphanedMeterProvider(t *testing.T) {
+//  1. off 之后——全局不再是旧 mp（为 noop）、lastMeterProvider 已清空、
+//     旧 mp 已是已 Shutdown 态（重复 Shutdown 立即返回 ErrReaderShutdown）；
+//  2. 第二个 on 之后——全局与 lastMeterProvider 都指向第三个 impl。
+func TestInit_ReInitOnOffOn_StopsOldMeterAtOff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping exporter test in -short mode: shutdown flush may attempt network")
 	}
@@ -611,19 +623,28 @@ func TestInit_ReInitOnOffOn_ClosesOrphanedMeterProvider(t *testing.T) {
 	}
 	ma := otel.GetMeterProvider()
 
-	// OFF：DisableMetrics ⇒ 产出不了 meterProvider，#52 语义下全局位与活体都不变
+	// OFF：DisableMetrics ⇒ 立刻关闭旧 mp + 全局换 noop + 清追踪位
 	pb, err := Init(Config{ServiceName: "svc-b", Endpoint: "localhost:4317", Insecure: true, DisableMetrics: true})
 	if err != nil {
 		t.Fatalf("second Init() error: %v", err)
 	}
-	if got := otel.GetMeterProvider(); got != ma {
-		t.Fatalf("DisableMetrics 的 Init 替换了全局 MeterProvider（违背 #52）: %T != %T", got, ma)
+	gotOff := otel.GetMeterProvider()
+	if gotOff == ma {
+		t.Fatal("re-Init OFF left old MeterProvider as global (ghost export)")
 	}
-	if lastMeterProvider.Load() != implA {
-		t.Fatal("OFF 那步不得移动 lastMeterProvider 追踪位——此时全局 meter 面仍是 implA 的")
+	if _, ok := gotOff.(noop.MeterProvider); !ok {
+		t.Fatalf("global MeterProvider after OFF = %T, want noop.MeterProvider", gotOff)
+	}
+	if lastMeterProvider.Load() != nil {
+		t.Fatal("OFF 那步关闭旧 mp 后应清空 lastMeterProvider 追踪位")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err2 := implA.meterProvider.Shutdown(ctx); !errors.Is(err2, metric.ErrReaderShutdown) {
+		t.Fatalf("OFF 那步必须立即关闭旧 meterProvider（不再幽灵导出）: err=%v, want ErrReaderShutdown", err2)
 	}
 
-	// ON again：替换全局 meter 面 ⇒ 必须把 implA 的 meter 面一并收掉（#68）
+	// ON again：新 mp 替换全局并记录追踪位
 	pc, err := Init(Config{ServiceName: "svc-c", Endpoint: "localhost:4317", Insecure: true})
 	if err != nil {
 		t.Fatalf("third Init() error: %v", err)
@@ -633,11 +654,12 @@ func TestInit_ReInitOnOffOn_ClosesOrphanedMeterProvider(t *testing.T) {
 	if lastMeterProvider.Load() != pc.(*providerImpl) {
 		t.Fatal("第二个 on 之后 lastMeterProvider 应指向最新产出 meterProvider 的 impl")
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := implA.meterProvider.Shutdown(ctx); !errors.Is(err, metric.ErrReaderShutdown) {
-		t.Fatalf("第一个 on 的 MeterProvider 在 on→off→on 后未被关闭（#68 孤儿导出）: err=%v, want ErrReaderShutdown", err)
+	if got := otel.GetMeterProvider(); got != pc.(*providerImpl).meterProvider {
+		t.Fatalf("第二个 on 之后全局 MeterProvider 应指向 pc 的 mp: %T != %T", got, pc.(*providerImpl).meterProvider)
+	}
+	// 老持有方 Shutdown 收敛成功（不抛 already-shutdown）
+	if err := pa.Shutdown(context.Background()); err != nil {
+		t.Fatalf("pa.Shutdown should converge success, got: %v", err)
 	}
 }
 

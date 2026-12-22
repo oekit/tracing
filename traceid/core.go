@@ -35,9 +35,21 @@ const (
 // 使用独立类型避免与其他包的 context value 冲突。
 type ctxKey struct{}
 
+// nonNilCtx 把 nil ctx 归一为 context.Background()：错误处理路径上 ctx 常
+// 为 nil（`if err != nil { ... ctx ... }`），FromContext/ContextWith/
+// SpanTraceFromContext 都不应让 nil 解引用 panic（与 logx #97 同口径）。
+func nonNilCtx(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
 // FromContext 从标准 context.Context 中提取 trace_id。
 // 返回空字符串表示上下文中没有 trace_id（中间件未注册或尚未注入）。
+// nil ctx 兜底 Background，返回空字符串而不 panic。
 func FromContext(ctx context.Context) string {
+	ctx = nonNilCtx(ctx)
 	if v, ok := ctx.Value(ctxKey{}).(string); ok {
 		return v
 	}
@@ -46,8 +58,9 @@ func FromContext(ctx context.Context) string {
 
 // ContextWith 将 trace_id 注入到标准 context.Context 中。
 // 适用于 service 层、NATS publisher 等不持有 RequestContext 的场景需要向下传递 trace_id 时。
+// nil ctx 兜底 Background（context.WithValue(nil, ...) 会 panic）。
 func ContextWith(ctx context.Context, traceID string) context.Context {
-	return context.WithValue(ctx, ctxKey{}, traceID)
+	return context.WithValue(nonNilCtx(ctx), ctxKey{}, traceID)
 }
 
 // NewID 生成一条新的 trace_id（#102）：IDLength 位十六进制随机串
@@ -103,8 +116,9 @@ func FromSpanContext(sc trace.SpanContext) string {
 // (string, bool) 提取器形态，供 hmw.WithTraceIDSource 直接注入——hmw 由此
 // 保持 otel-free（trace API 面归本包，R3 根依赖棘轮口径），span 在场时
 // span trace 优先于客户端头与自生成 ID，APM 与日志 trace_id 同源。
+// nil ctx 兜底 Background，返回 ("", false) 而不 panic。
 func SpanTraceFromContext(ctx context.Context) (string, bool) {
-	sc := trace.SpanContextFromContext(ctx)
+	sc := trace.SpanContextFromContext(nonNilCtx(ctx))
 	if !sc.HasTraceID() {
 		return "", false
 	}

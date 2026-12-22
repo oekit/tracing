@@ -84,9 +84,11 @@ opentelemetry.proto.collector.metrics.v1.MetricsService`，而本包的周期读
 **每 15s 推一次** ⇒ 表现为「服务一切正常，但日志每 15s 一条导出失败」。
 
 此时这些指标**本来就无处可去**（collector 会丢弃）⇒ `DisableMetrics: true` 即止噪：
-不建 OTLP metrics 导出器、不启动 Go runtime 指标采集、全局 MeterProvider 保持调用方
-原样（业务侧 `otel.Meter` 打点照常可用，只是不导出）。待 collector 配好 metrics
-管线后把该字段改回 `false` 即恢复。
+不建 OTLP metrics 导出器、不启动 Go runtime 指标采集；若本次是 re-Init 且此前已
+安装过 MeterProvider，会关闭旧实例并把全局 MeterProvider 换为 noop（彻底停止旧
+周期读取器导出）；首次即 `true` 时保持调用方原有全局 MeterProvider 不变（业务侧
+`otel.Meter` 打点照常可用，只是不导出）。待 collector 配好 metrics 管线后把该字段
+改回 `false` 即恢复。
 
 ```go
 provider, _ := tracing.Init(tracing.Config{
