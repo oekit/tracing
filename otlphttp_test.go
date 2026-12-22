@@ -431,8 +431,10 @@ func TestInit_HTTPProtocol_GlobalSemantics(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := p1.Shutdown(ctx); err == nil {
-		t.Error("expected error: previous provider must already be shut down by the second Init")
+	// 旧 provider 已被第二次 Init 关闭；原持有方重复 Shutdown 的
+	// already-shutdown 结果收敛为成功（不把幂等结果当错误抛给调用方）。
+	if err := p1.Shutdown(ctx); err != nil {
+		t.Errorf("previous provider Shutdown should converge success after second Init, got: %v", err)
 	}
 	_ = p2.Shutdown(ctx)
 }

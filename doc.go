@@ -46,12 +46,14 @@
 // # 重复调用
 //
 // Init 会安装全局 provider；重复调用会替换全局实例并自动关闭被替换的旧
-// provider——但关闭与全局替换**对称**：本次未产出 meterProvider（Endpoint
-// 为空 / DisableMetrics=true）时旧的 MeterProvider 不关闭、继续持有全局位
-// 导出，全局 otel.GetMeterProvider() 永远指向活实例。并发调用 Init 由
-// 包级互斥串行化（#100）——「装全局→关前任」两步序列不会交错，全局位
-// 不会指向已 Shutdown 僵尸实例。常规服务应只 Init 一次（bootstrap 已
-// 保证）。
+// provider：tracer 面恒被替换并关闭；meter 面在本次产出（Endpoint 非空且
+// DisableMetrics=false）时替换全局并关闭上一个 MeterProvider，本次未产出
+// （Endpoint 为空 / DisableMetrics=true）时关闭此前安装的 MeterProvider
+// 并把全局位换为 noop——旧周期读取器/runtime collector 随旧实例关闭而
+// 停止导出，全局位也不会指向已 Shutdown 僵尸；首次即未产出时保持调用方
+// 原有全局 MeterProvider 不变。并发调用 Init 由包级互斥串行化（#100）——
+// 「装全局→关前任」两步序列不会交错，全局位不会指向已 Shutdown 僵尸实例。
+// 常规服务应只 Init 一次（bootstrap 已保证）。
 //
 // ⚠️ 硬契约（#170）：re-Init 关闭旧 TracerProvider 之后，所有在上一次
 // Init 之前/之间构造的 instrumentation（gormotel.NewPlugin、otelhttp

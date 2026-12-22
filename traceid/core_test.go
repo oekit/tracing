@@ -44,6 +44,30 @@ func TestNewIDWithLength(t *testing.T) {
 	}
 }
 
+// TestNilContextFallback 钉住 nil ctx 归一：错误处理路径上的 nil ctx
+// 不得让 FromContext/SpanTraceFromContext/ContextWith nil 解引用 panic；
+// 按 context.Background() 兜底（FromContext→""、SpanTrace→("",false)、
+// ContextWith 返回可用 context 且注入值可读回）。
+func TestNilContextFallback(t *testing.T) {
+	if got := FromContext(nil); got != "" {
+		t.Fatalf("FromContext(nil) = %q，want 空串", got)
+	}
+	if id, ok := SpanTraceFromContext(nil); ok || id != "" {
+		t.Fatalf("SpanTraceFromContext(nil) = (%q, %v)，want (\"\", false)", id, ok)
+	}
+	ctx := ContextWith(nil, "trace-nil-ctx")
+	if ctx == nil {
+		t.Fatal("ContextWith(nil, ...) 返回 nil ctx")
+	}
+	if got := FromContext(ctx); got != "trace-nil-ctx" {
+		t.Fatalf("FromContext(ContextWith(nil, ...)) = %q，want %q", got, "trace-nil-ctx")
+	}
+	// 兜底 Background 上无 OTel span：仍返回空结果且不 panic。
+	if id, ok := SpanTraceFromContext(ctx); ok || id != "" {
+		t.Fatalf("无 span 的兜底 ctx: got (%q, %v), want (\"\", false)", id, ok)
+	}
+}
+
 // TestSpanTraceFromContext span 优先提取器契约（#366）：有效 span 返回
 // (32 位 hex, true)；无 span 返回 ("", false)——hmw.WithTraceIDSource 的
 // 注入面，签名即契约。
