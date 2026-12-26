@@ -93,6 +93,28 @@ func TestShutdown_CurrentHolderFlushesMeter(t *testing.T) {
 	}
 }
 
+// TestShutdown_NilCtxFallback 钉住 #326：Shutdown(nil) 视同 Background，
+// 导出 provider（BatchSpanProcessor 在场）不得 nil 解引用 panic，且能正常
+// 关闭收敛（再次 Shutdown 幂等成功）。
+func TestShutdown_NilCtxFallback(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping exporter test in -short mode: shutdown flush may attempt network")
+	}
+
+	p, err := Init(Config{ServiceName: "svc-nil-ctx", Endpoint: "localhost:4317", Insecure: true})
+	if err != nil {
+		t.Fatalf("Init() error: %v", err)
+	}
+	var nilCtx context.Context
+	// 目标地址不可达时 flush 会返回导出错误（非 ctx 终态）——这里的关键是
+	// 不得 panic，且按 Background 语义走完关闭状态机（结果被缓存，重复调用
+	// 返回同一终态）。
+	err = p.Shutdown(nilCtx)
+	if err2 := p.Shutdown(nilCtx); (err == nil) != (err2 == nil) || (err != nil && err.Error() != err2.Error()) {
+		t.Fatalf("repeated Shutdown(nil) not idempotent: first=%v second=%v", err, err2)
+	}
+}
+
 // TestShutdown_IdempotentCachedResult 钉住成功后的幂等护栏：首次 Shutdown
 // 成功（本地 provider 零网络）即置 done，重复调用返回同一成功结果。
 func TestShutdown_IdempotentCachedResult(t *testing.T) {

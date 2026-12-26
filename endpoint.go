@@ -6,9 +6,10 @@ import "errors"
 //
 // gRPC 侧 validateGRPCEndpoint（init.go）与 OTLP/HTTP 侧
 // parseOTLPHTTPEndpoint（otlphttp.go，scheme 与无 scheme 两个分支）各自维护
-// 域内守卫——禁令域不同可不同：HTTP 多 fragment 一道（url.Parse 面的
-// u.Fragment），gRPC 多 whitespace 一道（拨号目标面；HTTP 的 url.Parse 对
-// 空白天然非法）。但「错误不回显端点原值 + 指向 Config.Headers」的错误构造
+// 域内守卫——禁令域相同（凭据/query/fragment/whitespace 两侧均拒，#325 起
+// gRPC 侧补齐 fragment），仅解析面不同（HTTP 走 url.Parse 的 u.Fragment，
+// gRPC 走拨号目标面的字符守卫）。但「错误不回显端点原值 + 指向
+// Config.Headers」的错误构造
 // 是同一族：此前九个调用点各自手拼同构文案，句式与措辞跨文件漂移无从察觉
 // （#99/#123/#133 三轮各写一遍）。本文件把六条文案收敛为四个构造器——每条
 // 文案在仓内恰好出现一次，共同契约由构造器单点保证：
@@ -44,9 +45,13 @@ func errEndpointQuery(protocol string) error {
 	return errors.New("tracing: OTLP/HTTP endpoint must not carry query parameters; use Config.Headers instead")
 }
 
-// errEndpointFragment 构造「端点携带 fragment」拒绝错误（仅 HTTP 侧守卫：
-// fragment 本来就不会发给服务端，出现即配置错误）。
-func errEndpointFragment() error {
+// errEndpointFragment 构造「端点携带 fragment」拒绝错误（gRPC/HTTP 两侧共享，
+// #325）：fragment 本来就不会发给服务端，出现即配置错误；gRPC 侧同样把
+// "host:port#token" 当拨号目标污染（零拨通），与 HTTP 侧同一纪律。
+func errEndpointFragment(protocol string) error {
+	if protocol == ProtocolGRPC {
+		return errors.New("tracing: gRPC Config.Endpoint must not carry a fragment; it is never sent to the server, use Config.Headers for auth (OTLP metadata)")
+	}
 	return errors.New("tracing: OTLP/HTTP endpoint must not carry a fragment; it is never sent to the server, use Config.Headers for auth")
 }
 

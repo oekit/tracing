@@ -779,6 +779,13 @@ func TestValidateGRPCEndpoint_PollutionForms(t *testing.T) {
 			wantHeaders: true,
 		},
 		{
+			name:        "fragment is rejected",
+			target:      "collector:4317#SECRET-TOKEN",
+			secret:      "SECRET-TOKEN",
+			wantMsg:     "must not carry a fragment",
+			wantHeaders: true,
+		},
+		{
 			name:        "embedded credentials are rejected",
 			target:      "otel-user:S3cret-Pass@127.0.0.1:4317",
 			secret:      "S3cret-Pass",
@@ -847,7 +854,19 @@ func TestInit_GRPCPollutedEndpointRejectedWithoutEcho(t *testing.T) {
 	}
 	// 空白端点同样在 Init 面拒绝（零拨号形态，#98 修复的「Init 成功却一次
 	// 都不拨号」换入口复发）。
-	if _, err := Init(Config{ServiceName: "svc", Endpoint: "  127.0.0.1:4317  "}); err == nil {
+	if _, werr := Init(Config{ServiceName: "svc", Endpoint: "  127.0.0.1:4317  "}); werr == nil {
 		t.Fatal("Init with whitespace-padded gRPC endpoint must return an error (#133)")
+	}
+	// fragment 端点同样在 Init 面拒绝（#325：与 HTTP 侧 #99 同口径，且不回显
+	// fragment 内容）。
+	_, err = Init(Config{ServiceName: "svc", Endpoint: "collector:4317#SECRET-TOKEN", Insecure: true})
+	if err == nil {
+		t.Fatal("Init with gRPC endpoint carrying fragment must return an error (#325)")
+	}
+	if strings.Contains(err.Error(), "SECRET-TOKEN") {
+		t.Errorf("Init error leaks endpoint fragment: %v", err)
+	}
+	if !strings.Contains(err.Error(), "Config.Headers") {
+		t.Errorf("fragment error should point at Config.Headers, got: %v", err)
 	}
 }
