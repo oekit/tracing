@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/oekit/logx"
+	"github.com/oekit/pkg/contextx"
 	pkgerrors "github.com/oekit/pkg/errors"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	b3prop "go.opentelemetry.io/contrib/propagators/b3"
@@ -459,7 +460,7 @@ func buildSampler(rate float64) sdktrace.Sampler {
 // 对未知协议的处置同一纪律：不合规输入报错，不静默断供；URL 形态端点请改设
 // Protocol:"http"（OTLP/HTTP 分支原生接受 URL）。
 //
-// host:port 形态内同样拒绝三类污染（#133，与 HTTP 侧 #99/#123 同口径）：
+// host:port 形态内同样拒绝四类污染（#133/#325，与 HTTP 侧 #99/#123 同口径）：
 //   - query（"host:port?token=X"）：gRPC 传输根本不消费 query——连接照建但
 //     token 静默丢弃，鉴权头永远为空，401/403 重试耗尽数据全丢，而配置里的
 //     token「明明配了」（#99 的故障模式在 gRPC 侧原样复现）；gRPC 鉴权走
@@ -469,16 +470,19 @@ func buildSampler(rate float64) sdktrace.Sampler {
 //     （HTTP 侧同形态显式拒绝并指向 Config.Headers）；
 //   - 前后/内部空白：拨号目标被污染（"  host:4317  " 拨不出主机），Init 成功
 //     但导出永远拨不通（零拨号）。端点形态里空白永远非法，宁可报错不静默
-//     trim（静默 trim 会把「配置里写的是什么」与「实际拨的是什么」割裂开）。
+//     trim（静默 trim 会把「配置里写的是什么」与「实际拨的是什么」割裂开）；
+//   - fragment（"host:port#token"）：fragment 本来就不会发给服务端，出现即
+//     配置错误（#325，与 HTTP 侧 #99 同口径）；它同样污染拨号目标（零拨通）。
 //
 // 错误不回显端点原值——污染串大概率内嵌凭据/令牌，不进日志与错误信息；
 // 凭据/query 型文案经 endpoint.go 的共享构造器单源（#182），漂移面已收敛。
 //
 // 同步义务（#182，与 HTTP 侧互指）：HTTP 侧 parseOTLPHTTPEndpoint 的凭据/
 // query/fragment 三道守卫（#99/#123，otlphttp.go 的 scheme 与无 scheme 两个
-// 分支）与本函数的 query/凭据两道同型——错误文案经共享构造器单源，禁令域
-// 两侧各自维护（HTTP 多 fragment、本侧多 whitespace）。新增污染形态或改
-// 禁令域时两侧同步评估，勿单侧加禁。
+// 分支）与本函数的 query/凭据/fragment 三道同型——错误文案经共享构造器
+// 单源，禁令域两侧已对齐（whitespace 仅 gRPC 侧：HTTP 的 url.Parse 对空白
+// 天然非法；#325 为 gRPC 补 fragment）。新增污染形态或改禁令域时两侧同步
+// 评估，勿单侧加禁。
 func validateGRPCEndpoint(endpoint string) error {
 	if strings.Contains(endpoint, "://") || strings.Contains(endpoint, "/") {
 		return errors.New("tracing: gRPC Config.Endpoint must be \"host:port\" (e.g. \"otel-collector:4317\"); " +
@@ -486,6 +490,9 @@ func validateGRPCEndpoint(endpoint string) error {
 	}
 	if strings.Contains(endpoint, "?") {
 		return errEndpointQuery(ProtocolGRPC)
+	}
+	if strings.Contains(endpoint, "#") {
+		return errEndpointFragment(ProtocolGRPC)
 	}
 	if strings.Contains(endpoint, "@") {
 		return errEndpointCredentials(ProtocolGRPC)
@@ -600,6 +607,9 @@ func isRetryableShutdownErr(err error) bool {
 // 属于幂等收敛。并发调用由 shutdownMu 串行化，并持 initMu 与 Init 的
 // 「创建→Set*→Swap/关前任」序列互斥（与旧实现的 initMu 临界区语义一致）。
 func (p *providerImpl) Shutdown(ctx context.Context) error {
+	// nil ctx 视同 context.Background()（仓总则 single source：#326）。
+	// 导出 provider 的 BatchSpanProcessor 对 nil ctx 直接解引用 panic。
+	ctx = contextx.OrBackground(ctx)
 	p.shutdownMu.Lock()
 	defer p.shutdownMu.Unlock()
 

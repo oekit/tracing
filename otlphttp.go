@@ -116,7 +116,7 @@ func parseOTLPHTTPEndpoint(endpoint string, insecure bool) (otlpHTTPEndpoint, er
 		return ep, errEndpointQuery(ProtocolHTTP)
 	}
 	if u.Fragment != "" {
-		return ep, errEndpointFragment()
+		return ep, errEndpointFragment(ProtocolHTTP)
 	}
 	if u.Host == "" {
 		return ep, errors.New("tracing: OTLP/HTTP endpoint missing host")
