@@ -1,3 +1,9 @@
+## [v0.11.1] — 2026-12-26
+
+- 修复 gRPC Endpoint 校验未拦截 fragment；修复 Provider.Shutdown(nil) panic（#325 #326）
+
+关联问题单：tracing#325、tracing#326。
+
 ## [v0.11.0] — 2026-12-23
 
 - fix: Shutdown 仅缓存终态错误，ctx 取消/超时可重试；re-Init DisableMetrics/空 Endpoint 关闭旧 MeterProvider 并切 noop
