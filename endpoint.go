@@ -18,7 +18,8 @@ import "errors"
 //     （#99 叙事）；构造器签名不接收端点值，回显在类型上不可能；
 //   - 凭据/query/fragment 型统一指向 Config.Headers（两侧鉴权的唯一修复面：
 //     gRPC OTLP metadata / HTTP 头）；whitespace 型例外——修复是 trim，
-//     与鉴权无关；
+//     与鉴权无关（tracing#332 起两侧均显式拒绝空白，HTTP 侧不再静默
+//     TrimSpace 放行）；
 //   - "tracing: " 前缀与「主体 + 禁止形态 + 修复指引」句式统一。
 //
 // 同步义务（两侧互指）：新增污染形态或改禁令域时，两侧守卫同步评估，勿单侧
@@ -55,9 +56,13 @@ func errEndpointFragment(protocol string) error {
 	return errors.New("tracing: OTLP/HTTP endpoint must not carry a fragment; it is never sent to the server, use Config.Headers for auth")
 }
 
-// errEndpointWhitespace 构造「端点含空白」拒绝错误（仅 gRPC 侧守卫：拨号
-// 目标被污染、Init 成功但导出永远拨不通；修复是 trim，与鉴权无关，故不指向
-// Config.Headers）。
-func errEndpointWhitespace() error {
-	return errors.New("tracing: gRPC Config.Endpoint must be plain \"host:port\" without whitespace (a padded endpoint dials a polluted target and exports nothing); trim the value")
+// errEndpointWhitespace 构造「端点含空白」拒绝错误（gRPC/HTTP 两侧共享，
+// tracing#332）：gRPC 侧拨号目标被污染、Init 成功但导出永远拨不通；HTTP 侧
+// 此前被 TrimSpace 静默宽容（同一配置错误换协议即从启动报错变静默成功），
+// 现同样显式拒绝。修复是 trim，与鉴权无关，故不指向 Config.Headers。
+func errEndpointWhitespace(protocol string) error {
+	if protocol == ProtocolGRPC {
+		return errors.New("tracing: gRPC Config.Endpoint must be plain \"host:port\" without whitespace (a padded endpoint dials a polluted target and exports nothing); trim the value")
+	}
+	return errors.New("tracing: OTLP/HTTP Config.Endpoint must not contain whitespace (a padded endpoint would otherwise be silently trimmed); trim the value")
 }

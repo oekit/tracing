@@ -478,11 +478,11 @@ func buildSampler(rate float64) sdktrace.Sampler {
 // 凭据/query 型文案经 endpoint.go 的共享构造器单源（#182），漂移面已收敛。
 //
 // 同步义务（#182，与 HTTP 侧互指）：HTTP 侧 parseOTLPHTTPEndpoint 的凭据/
-// query/fragment 三道守卫（#99/#123，otlphttp.go 的 scheme 与无 scheme 两个
-// 分支）与本函数的 query/凭据/fragment 三道同型——错误文案经共享构造器
-// 单源，禁令域两侧已对齐（whitespace 仅 gRPC 侧：HTTP 的 url.Parse 对空白
-// 天然非法；#325 为 gRPC 补 fragment）。新增污染形态或改禁令域时两侧同步
-// 评估，勿单侧加禁。
+// query/fragment/whitespace 四道守卫（#99/#123/#332，otlphttp.go 的 scheme
+// 与无 scheme 两个分支）与本函数的 query/凭据/fragment/whitespace 四道同型
+// ——错误文案经共享构造器单源，禁令域两侧已对齐（#325 为 gRPC 补 fragment；
+// #332 起 HTTP 侧显式拒空白，不再 TrimSpace 静默放行）。新增污染形态或改
+// 禁令域时两侧同步评估，勿单侧加禁。
 func validateGRPCEndpoint(endpoint string) error {
 	if strings.Contains(endpoint, "://") || strings.Contains(endpoint, "/") {
 		return errors.New("tracing: gRPC Config.Endpoint must be \"host:port\" (e.g. \"otel-collector:4317\"); " +
@@ -498,7 +498,7 @@ func validateGRPCEndpoint(endpoint string) error {
 		return errEndpointCredentials(ProtocolGRPC)
 	}
 	if strings.ContainsFunc(endpoint, unicode.IsSpace) {
-		return errEndpointWhitespace()
+		return errEndpointWhitespace(ProtocolGRPC)
 	}
 	return nil
 }
