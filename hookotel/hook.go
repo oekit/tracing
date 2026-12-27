@@ -41,7 +41,7 @@ type HookFunc = func(context.Context, *http.Request, *http.Response, time.Durati
 //
 // classify 决定 path 维度的低基数口径：收到请求、返回**已分类**的 path
 // 模板（进标签的值）。传 nil 即用缺省的 [ClassifyPath]
-// （纯数字段与 hex 形态且长度 >=7 的段折叠，其余词段原样保留）。
+// （纯数字段、hex 形态且长度 >=7 的段与 UUID 形态段折叠，其余词段原样保留）。
 //
 // 消费方自建分类器时**必须**自己保证低基数——把 ID 原样塞进标签会让
 // metrics 序列爆炸；本包不替自定义口径做基数检查（它无法判断某个消费方

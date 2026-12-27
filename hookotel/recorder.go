@@ -198,10 +198,25 @@ func ErrorType(err error) string {
 	return "other"
 }
 
+// classifyPathDefault 是 hookotel 缺省分类口径单例：pathx 缺省启发式
+// （纯数字段 / hex>=7）之上开启 UUID 形态段折叠（tracing#331）——UUID 主键
+// API 不折叠即把对象 ID 原文塞进 url.template 标签，基数随对象数无界增长。
+// 零非法配置，构造期不可能失败（与 pathx.defaultClassify 同款）。
+var classifyPathDefault = func() *pathx.PathClassifier {
+	c, err := pathx.NewPathClassifier(pathx.WithClassifyUUID())
+	if err != nil {
+		panic("hookotel: 缺省 path 分类器构造失败: " + err.Error())
+	}
+	return c
+}()
+
 // ClassifyPath 把请求 path 折叠成低基数模板（缺省口径）。
 //
-// 等价于 [pathx.ClassifyPath]：纯数字段与 hex 形态且长度 >=7 的段折叠，
-// 其余词段原样保留。单独导出便于消费方在自己的 hook 里复用同一口径。
+// 在 [pathx.ClassifyPath] 缺省启发式（纯数字段、hex 形态且长度 >=7 的段
+// 折叠）之上开启 UUID 形态段（8-4-4-4-12）折叠（tracing#331）：UUID 主键
+// 路径折叠到同一占位模板（/orders/{id}/items），否则每个对象一条标签值。
+// 其余词段（含词形态高基数段）原样保留——需自写 classify 补充。
+// 单独导出便于消费方在自己的 hook 里复用同一口径。
 func ClassifyPath(path string) string {
-	return pathx.ClassifyPath(path)
+	return classifyPathDefault.Classify(path)
 }
