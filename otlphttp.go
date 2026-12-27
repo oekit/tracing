@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"unicode"
 
 	pkgerrors "github.com/oekit/pkg/errors"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -68,17 +69,24 @@ type otlpHTTPEndpoint struct {
 // 形态的 scheme 仍由 Config.Insecure 决定。
 func parseOTLPHTTPEndpoint(endpoint string, insecure bool) (otlpHTTPEndpoint, error) {
 	ep := otlpHTTPEndpoint{insecure: insecure}
-	raw := strings.TrimSpace(endpoint)
-	if raw == "" {
+	if endpoint == "" {
 		return ep, errors.New("tracing: empty OTLP/HTTP endpoint")
 	}
-	explicitScheme := strings.Contains(raw, "://")
-	parseInput := raw
+	// tracing#332：端点空白永远非法，不静默 TrimSpace——与 gRPC 侧 #133 同一
+	// 纪律（静默 trim 会把「配置里写的是什么」与「实际拨的是什么」割裂开，
+	// 同一配置错误换协议即从启动报错变静默成功）。此前先 TrimSpace 再
+	// url.Parse，首尾空白被无声吃掉、Init 成功；url.Parse 见到的已是剪后串，
+	// 「HTTP 的 url.Parse 对空白天然非法」的对齐论断失实。
+	if strings.ContainsFunc(endpoint, unicode.IsSpace) {
+		return ep, errEndpointWhitespace(ProtocolHTTP)
+	}
+	explicitScheme := strings.Contains(endpoint, "://")
+	parseInput := endpoint
 	if !explicitScheme {
 		// 无 scheme 形态统一走同一条 url.Parse 路径：补合成 scheme 后解析，
 		// host:port 落在 u.Host；带路径/凭据/query/fragment 的污染串由下方
 		// 解析后字段守卫统一拦截（#112/#123 口径不漂移）。
-		parseInput = "http://" + raw
+		parseInput = "http://" + endpoint
 	}
 	u, err := url.Parse(parseInput)
 	if err != nil {
