@@ -1,3 +1,11 @@
+## [v0.11.2] — 2026-12-27
+
+- hookotel: ClassifyPath 缺省折叠 UUID 段，url.template 基数不再随对象数无界增长（#331）
+- HTTP OTLP 端点拒绝含空白（含首尾），与 gRPC 纪律对齐（#332）
+- validateTuning 秒级字段补 time.Duration 溢出上界校验并点名报错（#333）
+
+关联问题单：tracing#331、tracing#332、tracing#333。
+
 ## [v0.11.1] — 2026-12-26
 
 - 修复 gRPC Endpoint 校验未拦截 fragment；修复 Provider.Shutdown(nil) panic（#325 #326）
