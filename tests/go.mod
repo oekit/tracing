@@ -14,7 +14,7 @@ require (
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/oekit/logx v0.20.1 // indirect
+	github.com/oekit/logx v0.20.2 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
 )
 
