@@ -1,3 +1,11 @@
+## [redisotel/v0.1.2] — 2027-01-01
+
+- gormotel：矩阵依赖地板对齐（pkg v0.94.4）与上游依赖升级（modernc.org/libc v1.83.3、glebarez/go-sqlite v1.23.0、golang.org/x/text v0.45.0 等）；redisotel：上游依赖升级（go.opentelemetry.io/otel v1.47.0 → v1.48.0）；无 API 变更
+
+## [gormotel/v0.1.2] — 2027-01-01
+
+- gormotel：矩阵依赖地板对齐（pkg v0.94.4）与上游依赖升级（modernc.org/libc v1.83.3、glebarez/go-sqlite v1.23.0、golang.org/x/text v0.45.0 等）；redisotel：上游依赖升级（go.opentelemetry.io/otel v1.47.0 → v1.48.0）；无 API 变更
+
 ## [v0.11.3] — 2027-01-01
 
 - 矩阵依赖地板对齐：logx v0.19.2 → v0.20.2、pkg v0.93.0 → v0.94.4；无 API 变更
